@@ -4,15 +4,17 @@ from fastapi import FastAPI
 
 from app.api.incidents import router as incidents_router
 from app.api.risk import router as risk_router
+from app.api.recovery import router as recovery_router
 
 app = FastAPI(
     title="RecoverAI",
     description="AI-Powered Disaster Recovery & Intelligent Risk Management System",
-    version="0.3.0",
+    version="0.4.0",
 )
 
 app.include_router(incidents_router)
 app.include_router(risk_router)
+app.include_router(recovery_router)
 
 
 @app.get("/")
