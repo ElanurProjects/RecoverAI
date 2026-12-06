@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+﻿from datetime import datetime
 from enum import Enum
 from uuid import UUID
 
@@ -27,6 +27,10 @@ class IncidentCreate(BaseModel):
     affected_services: list[str] = Field(min_length=1)
     rto_minutes: int = Field(gt=0)
     rpo_minutes: int = Field(ge=0)
+
+
+class IncidentStatusUpdate(BaseModel):
+    status: IncidentStatus
 
 
 class IncidentResponse(BaseModel):

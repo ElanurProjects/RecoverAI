@@ -1,0 +1,199 @@
+
+.disaster-panel {
+  margin-top: 28px;
+  padding: 28px;
+  border: 1px solid #263449;
+  border-radius: 16px;
+  background: #101a29;
+  color: #e7edf7;
+}
+
+.disaster-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 26px;
+}
+
+.disaster-eyebrow {
+  color: #58c8d8;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+.disaster-heading h2 {
+  margin: 8px 0;
+  font-size: 24px;
+}
+
+.disaster-heading p,
+.recovery-step p {
+  color: #9aa9bd;
+  line-height: 1.6;
+}
+
+.simulation-mode {
+  padding: 8px 12px;
+  border: 1px solid #267d70;
+  border-radius: 20px;
+  color: #6ee7c2;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.simulation-selector {
+  padding: 20px;
+  border: 1px solid #263449;
+  border-radius: 12px;
+  background: #142135;
+}
+
+.simulation-selector h3,
+.simulation-results h3 {
+  margin-top: 0;
+  font-size: 15px;
+}
+
+.service-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.service-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #34445c;
+  border-radius: 8px;
+  color: #cbd5e1;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.service-option input {
+  accent-color: #45c5d5;
+}
+
+.simulation-button {
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: #167f91;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.simulation-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.simulation-error {
+  color: #ff8585;
+  font-size: 13px;
+}
+
+.simulation-results {
+  margin-top: 26px;
+}
+
+.simulation-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 26px;
+}
+
+.simulation-summary div {
+  padding: 18px;
+  border: 1px solid #263449;
+  border-radius: 10px;
+  background: #142135;
+}
+
+.simulation-summary span,
+.simulation-summary strong {
+  display: block;
+}
+
+.simulation-summary span {
+  color: #9aa9bd;
+  font-size: 12px;
+}
+
+.simulation-summary strong {
+  margin-top: 8px;
+  font-size: 26px;
+}
+
+.affected-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0 26px;
+}
+
+.affected-service {
+  padding: 8px 12px;
+  border: 1px solid #38516a;
+  border-radius: 7px;
+  background: #17283c;
+  color: #a9dce7;
+  font-size: 12px;
+}
+
+.recovery-timeline {
+  display: grid;
+  gap: 12px;
+}
+
+.recovery-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #263449;
+  border-radius: 10px;
+  background: #142135;
+}
+
+.step-number {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: #167f91;
+  color: white;
+  font-weight: 800;
+}
+
+.recovery-step p {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.simulation-disclaimer {
+  margin-top: 20px;
+  color: #8494aa;
+  font-size: 11px;
+}
+
+@media (max-width: 600px) {
+  .disaster-panel {
+    padding: 18px;
+  }
+
+  .simulation-summary {
+    grid-template-columns: 1fr;
+  }
+}

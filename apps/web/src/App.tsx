@@ -1,10 +1,13 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
+import { apiRequest } from "./api";
+import RecoveryPlan from "./RecoveryPlan";
+import ServiceDependencyDashboard from "./ServiceDependencyDashboard";
+import DisasterSimulation from "./DisasterSimulation";
+import ResilienceDashboard from "./ResilienceDashboard";
+import AuditLogs from "./AuditLogs";
 import "./App.css";
-
-const API_URL = "http://127.0.0.1:8000";
-const TENANT_ID = "customer-alpha";
 
 type Incident = {
   id: string;
@@ -53,57 +56,175 @@ type NewIncident = {
   rpo_minutes: number;
 };
 
+const STATUS_FLOW: Record<string, string> = {
+  detected: "investigating",
+  investigating: "recovery_in_progress",
+  recovery_in_progress: "resolved",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  detected: "Detected",
+  investigating: "Investigating",
+  recovery_in_progress: "Recovery in progress",
+  resolved: "Resolved",
+};
+
+const STATUS_STEPS = [
+  "detected",
+  "investigating",
+  "recovery_in_progress",
+  "resolved",
+];
+
+const SEVERITY_LABELS: Record<string, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  critical: "Critical",
+};
+
+const VALID_SEVERITIES = ["low", "medium", "high", "critical"];
+
+const menuItems = [
+  "Overview",
+  "Incidents",
+  "Risk Intelligence",
+  "Recovery Plans",
+  "Service Inventory",
+  "Disaster Simulation",
+  "Resilience Assessment",
+  "Audit & Security",
+];
+
+const menuIcons = ["◈", "◉", "⌕", "↗", "▦", "⚡", "◇", "♧"];
+
+const fieldStyle: CSSProperties = {
+  width: "100%",
+  padding: "11px 12px",
+  borderRadius: "7px",
+  border: "1px solid #34435d",
+  background: "#0b1425",
+  color: "#edf1fa",
+  fontSize: "13px",
+  marginTop: "7px",
+};
+
+const labelStyle: CSSProperties = {
+  display: "block",
+  color: "#aab7cb",
+  fontSize: "12px",
+  marginBottom: "15px",
+};
+
+const primaryButtonStyle: CSSProperties = {
+  background: "#4778f5",
+  color: "white",
+  border: "none",
+  borderRadius: "7px",
+  padding: "11px 17px",
+  cursor: "pointer",
+  fontWeight: 700,
+};
+
+const secondaryButtonStyle: CSSProperties = {
+  background: "#1a2942",
+  color: "#c7d3eb",
+  border: "1px solid #344766",
+  borderRadius: "7px",
+  padding: "10px 14px",
+  cursor: "pointer",
+  fontWeight: 600,
+};
+
+function formatStatus(status: string) {
+  return STATUS_LABELS[status] ?? status.replaceAll("_", " ");
+}
+
+function formatSeverity(severity: string) {
+  return SEVERITY_LABELS[severity] ?? severity;
+}
+
+function formatDate(date: string) {
+  const parsed = new Date(date);
+
+  if (Number.isNaN(parsed.getTime())) {
+    return "Unknown date";
+  }
+
+  return parsed.toLocaleString("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function parseAffectedServices(value: string): string[] {
+  const services = value
+    .split(",")
+    .map((service) => service.trim())
+    .filter(Boolean);
+
+  const uniqueServices = new Map<string, string>();
+
+  for (const service of services) {
+    const normalized = service.toLowerCase();
+
+    if (!uniqueServices.has(normalized)) {
+      uniqueServices.set(normalized, service);
+    }
+  }
+
+  return Array.from(uniqueServices.values());
+}
+
 function App() {
   const [activePage, setActivePage] = useState("Overview");
   const [data, setData] = useState<IncidentDetails[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formMessage, setFormMessage] = useState("");
-  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
+  const [formError, setFormError] = useState("");
+  const [actionFeedback, setActionFeedback] = useState("");
+
+  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(
+    null
+  );
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const [searchText, setSearchText] = useState("");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
 
   const [newIncident, setNewIncident] = useState<NewIncident>({
     title: "",
     description: "",
     severity: "high",
-    affected_services: "postgresql, customer-api",
+    affected_services: "",
     rto_minutes: 60,
     rpo_minutes: 15,
   });
 
-  async function loadDashboard() {
+  async function loadDashboard(showRefreshState = false) {
     try {
-      setLoading(true);
-      setError("");
-
-      const response = await fetch(
-        `${API_URL}/incidents?tenant_id=${TENANT_ID}`
-      );
-
-      if (!response.ok) {
-        throw new Error("Incident verileri alınamadı.");
+      if (showRefreshState) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
       }
 
-      const incidents: Incident[] = await response.json();
+      setError("");
+
+      const incidents = await apiRequest<Incident[]>("/incidents");
 
       const details = await Promise.all(
         incidents.map(async (incident) => {
-          const [riskResponse, recoveryResponse] = await Promise.all([
-            fetch(
-              `${API_URL}/incidents/${incident.id}/risk?tenant_id=${TENANT_ID}`
-            ),
-            fetch(
-              `${API_URL}/incidents/${incident.id}/recovery?tenant_id=${TENANT_ID}`
-            ),
+          const [risk, recovery] = await Promise.all([
+            apiRequest<Risk>(`/incidents/${incident.id}/risk`),
+            apiRequest<Recovery>(`/incidents/${incident.id}/recovery`),
           ]);
-
-          if (!riskResponse.ok || !recoveryResponse.ok) {
-            throw new Error("Risk veya recovery verisi alınamadı.");
-          }
-
-          const risk: Risk = await riskResponse.json();
-          const recovery: Recovery = await recoveryResponse.json();
 
           return { incident, risk, recovery };
         })
@@ -112,17 +233,22 @@ function App() {
       setData(details);
 
       setSelectedIncidentId((previous) => {
-        if (previous && details.some((item) => item.incident.id === previous)) {
+        if (
+          previous &&
+          details.some((item) => item.incident.id === previous)
+        ) {
           return previous;
         }
+
         return details[0]?.incident.id ?? null;
       });
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Beklenmeyen bir hata oluştu."
+        err instanceof Error ? err.message : "Unable to load incident data."
       );
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
 
@@ -133,71 +259,133 @@ function App() {
   async function createIncident(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    if (saving) return;
+
     try {
       setSaving(true);
       setFormMessage("");
+      setFormError("");
+      setActionFeedback("");
       setError("");
 
-      const payload = {
-        tenant_id: TENANT_ID,
-        title: newIncident.title.trim(),
-        description: newIncident.description.trim(),
-        severity: newIncident.severity,
-        affected_services: newIncident.affected_services
-          .split(",")
-          .map((service) => service.trim())
-          .filter(Boolean),
-        rto_minutes: Number(newIncident.rto_minutes),
-        rpo_minutes: Number(newIncident.rpo_minutes),
-      };
+      const title = newIncident.title.trim();
+      const description = newIncident.description.trim();
+      const affectedServices = parseAffectedServices(
+        newIncident.affected_services
+      );
 
-      if (
-        !payload.title ||
-        !payload.description ||
-        payload.affected_services.length === 0
-      ) {
-        throw new Error("Lütfen tüm alanları doğru şekilde doldur.");
+      const rto = newIncident.rto_minutes;
+      const rpo = newIncident.rpo_minutes;
+
+      if (!title) {
+        throw new Error("Incident title cannot be empty.");
       }
 
-      const response = await fetch(`${API_URL}/incidents`, {
+      if (title.length > 200) {
+        throw new Error("Incident title cannot exceed 200 characters.");
+      }
+
+      if (!description) {
+        throw new Error("Incident description cannot be empty.");
+      }
+
+      if (description.length > 2000) {
+        throw new Error("Description cannot exceed 2000 characters.");
+      }
+
+      if (!VALID_SEVERITIES.includes(newIncident.severity)) {
+        throw new Error("Select a valid incident severity.");
+      }
+
+      if (affectedServices.length === 0) {
+        throw new Error("Enter at least one affected service.");
+      }
+
+      if (newIncident.affected_services.length > 1000) {
+        throw new Error("Affected services input is too long.");
+      }
+
+      if (
+        !Number.isSafeInteger(rto) ||
+        !Number.isFinite(rto) ||
+        rto < 1
+      ) {
+        throw new Error("RTO must be a positive whole number of minutes.");
+      }
+
+      if (
+        !Number.isSafeInteger(rpo) ||
+        !Number.isFinite(rpo) ||
+        rpo < 0
+      ) {
+        throw new Error("RPO must be a non-negative whole number of minutes.");
+      }
+
+      const payload = {
+        title,
+        description,
+        severity: newIncident.severity,
+        affected_services: affectedServices,
+        rto_minutes: rto,
+        rpo_minutes: rpo,
+      };
+
+      const createdIncident = await apiRequest<Incident>("/incidents", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
         body: JSON.stringify(payload),
       });
 
-      if (!response.ok) {
-        const errorBody = await response.json().catch(() => null);
-        throw new Error(
-          errorBody?.detail
-            ? JSON.stringify(errorBody.detail)
-            : "Incident kaydedilemedi."
-        );
-      }
-
-      const createdIncident: Incident = await response.json();
-
       setSelectedIncidentId(createdIncident.id);
-      setFormMessage("Incident başarıyla oluşturuldu!");
 
       setNewIncident({
         title: "",
         description: "",
         severity: "high",
-        affected_services: "postgresql, customer-api",
+        affected_services: "",
         rto_minutes: 60,
         rpo_minutes: 15,
       });
 
-      await loadDashboard();
       setShowCreateForm(false);
+      setFormMessage("");
+      setActionFeedback("Incident created successfully.");
+
+      await loadDashboard(true);
     } catch (err) {
-      setFormMessage(
-        err instanceof Error ? err.message : "Kayıt sırasında hata oluştu."
+      setFormError(
+        err instanceof Error ? err.message : "Incident creation failed."
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function advanceIncidentStatus(incident: Incident) {
+    const nextStatus = STATUS_FLOW[incident.status];
+
+    if (!nextStatus || updatingStatus) return;
+
+    try {
+      setUpdatingStatus(true);
+      setError("");
+      setActionFeedback("");
+
+      await apiRequest<Incident>(`/incidents/${incident.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+
+      setActionFeedback(
+        `Incident status updated to ${formatStatus(nextStatus)}.`
+      );
+
+      await loadDashboard(true);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Status update failed."
+      );
+    } finally {
+      setUpdatingStatus(false);
     }
   }
 
@@ -205,10 +393,46 @@ function App() {
     (item) => item.incident.id === selectedIncidentId
   );
 
+  const filteredIncidents = useMemo(() => {
+    const query = searchText.trim().toLowerCase();
+
+    return data.filter(({ incident }) => {
+      const matchesSearch =
+        !query ||
+        incident.title.toLowerCase().includes(query) ||
+        incident.description.toLowerCase().includes(query) ||
+        incident.affected_services.some((service) =>
+          service.toLowerCase().includes(query)
+        );
+
+      const matchesSeverity =
+        severityFilter === "all" || incident.severity === severityFilter;
+
+      const matchesStatus =
+        statusFilter === "all" || incident.status === statusFilter;
+
+      return matchesSearch && matchesSeverity && matchesStatus;
+    });
+  }, [data, searchText, severityFilter, statusFilter]);
+
   const totalIncidents = data.length;
 
   const criticalIncidents = data.filter(
     (item) => item.incident.severity === "critical"
+  ).length;
+
+  const openIncidents = data.filter(
+    (item) => item.incident.status !== "resolved"
+  ).length;
+
+  const resolvedIncidents = data.filter(
+    (item) => item.incident.status === "resolved"
+  ).length;
+
+  const highRiskOpenIncidents = data.filter(
+    (item) =>
+      item.incident.status !== "resolved" &&
+      item.risk.risk_score >= 60
   ).length;
 
   const maximumRisk = data.length
@@ -218,44 +442,35 @@ function App() {
   const recommendations =
     selectedIncident?.recovery.recommendations ?? [];
 
-  const menuItems = [
+  const factorLabels: Record<string, string> = {
+    severity: "Incident severity",
+    service_impact: "Service impact",
+    rto_pressure: "RTO pressure",
+    rpo_pressure: "RPO pressure",
+  };
+
+  function renderModule() {
+    switch (activePage) {
+      case "Recovery Plans":
+        return <RecoveryPlan />;
+      case "Service Inventory":
+        return <ServiceDependencyDashboard />;
+      case "Disaster Simulation":
+        return <DisasterSimulation />;
+      case "Resilience Assessment":
+        return <ResilienceDashboard />;
+      case "Audit & Security":
+        return <AuditLogs />;
+      default:
+        return null;
+    }
+  }
+
+  const isIncidentPage = [
     "Overview",
     "Incidents",
     "Risk Intelligence",
-    "Recovery Plans",
-  ];
-
-  const fieldStyle: CSSProperties = {
-    width: "100%",
-    padding: "11px 12px",
-    borderRadius: "7px",
-    border: "1px solid #34435d",
-    background: "#0b1425",
-    color: "#edf1fa",
-    fontSize: "13px",
-    marginTop: "7px",
-  };
-
-  const labelStyle: CSSProperties = {
-    display: "block",
-    color: "#aab7cb",
-    fontSize: "12px",
-    marginBottom: "15px",
-  };
-
-  const factorLabels: Record<string, string> = {
-    severity: "Incident Severity",
-    service_impact: "Service Impact",
-    rto_pressure: "RTO Pressure",
-    rpo_pressure: "RPO Pressure",
-  };
-
-  function formatDate(date: string) {
-    return new Date(date).toLocaleString("en-GB", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
-  }
+  ].includes(activePage);
 
   return (
     <div className="app">
@@ -270,17 +485,26 @@ function App() {
 
         <p className="menu-label">WORKSPACE</p>
 
-        <nav>
-          {menuItems.map((item) => (
+        <nav aria-label="Main navigation">
+          {menuItems.map((item, index) => (
             <button
               key={item}
-              className={activePage === item ? "menu-item active" : "menu-item"}
-              onClick={() => setActivePage(item)}
+              type="button"
+              className={
+                activePage === item ? "menu-item active" : "menu-item"
+              }
+              aria-current={activePage === item ? "page" : undefined}
+              onClick={() => {
+                setActivePage(item);
+                setShowCreateForm(false);
+                setFormMessage("");
+                setFormError("");
+                setActionFeedback("");
+              }}
             >
-              {item === "Overview" && "◈"}
-              {item === "Incidents" && "◉"}
-              {item === "Risk Intelligence" && "⌁"}
-              {item === "Recovery Plans" && "↗"}
+              <span className="menu-icon" aria-hidden="true">
+                {menuIcons[index]}
+              </span>
               <span>{item}</span>
             </button>
           ))}
@@ -290,23 +514,25 @@ function App() {
           <div className="system-status">
             <span className="status-dot"></span>
             <div>
-              <strong>API Connected</strong>
-              <small>Live data connection</small>
+              <strong>Authenticated</strong>
+              <small>Secure API session</small>
             </div>
           </div>
-          <p>RECOVERAI · VERSION 0.6.0</p>
+          <p>RECOVERAI · VERSION 0.8.0</p>
         </div>
       </aside>
 
       <main className="main-content">
         <header className="topbar">
           <div>
-            <span className="breadcrumb">Workspace /</span>
+            <span className="breadcrumb">Workspace / </span>
             <strong>{activePage}</strong>
           </div>
           <div className="topbar-right">
-            <span className="environment">● DEVELOPMENT</span>
-            <div className="avatar">RA</div>
+            <span className="environment">DEVELOPMENT</span>
+            <div className="avatar" aria-label="RecoverAI workspace">
+              RA
+            </div>
           </div>
         </header>
 
@@ -321,27 +547,47 @@ function App() {
               </p>
             </div>
 
-            <button
-              onClick={() => {
-                setShowCreateForm(!showCreateForm);
-                setFormMessage("");
-              }}
-              style={{
-                background: "#4778f5",
-                color: "white",
-                border: "none",
-                borderRadius: "8px",
-                padding: "12px 18px",
-                fontWeight: 700,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-            >
-              + Create Incident
-            </button>
+            {isIncidentPage && (
+              <div
+                style={{
+                  display: "flex",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <button
+                  type="button"
+                  style={secondaryButtonStyle}
+                  disabled={loading || refreshing}
+                  onClick={() => void loadDashboard(true)}
+                >
+                  {refreshing ? "Refreshing..." : "Refresh"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCreateForm(!showCreateForm);
+                    setFormMessage("");
+                    setFormError("");
+                    setActionFeedback("");
+                  }}
+                  style={primaryButtonStyle}
+                  disabled={saving}
+                >
+                  {showCreateForm ? "Close form" : "+ Create Incident"}
+                </button>
+              </div>
+            )}
           </div>
 
-          {showCreateForm && (
+          {isIncidentPage && actionFeedback && (
+            <div className="success-message" role="status" aria-live="polite">
+              {actionFeedback}
+            </div>
+          )}
+
+          {isIncidentPage && showCreateForm && (
             <section
               className="panel"
               style={{ marginBottom: "22px", maxWidth: "850px" }}
@@ -349,23 +595,24 @@ function App() {
               <div className="panel-heading">
                 <div>
                   <h2>Create New Incident</h2>
-                  <p>Register a new infrastructure incident</p>
+                  <p>Register an incident in the current tenant workspace.</p>
                 </div>
                 <span className="count-badge">NEW EVENT</span>
               </div>
 
               <form onSubmit={createIncident}>
                 <label style={labelStyle}>
-                  Incident Title
+                  Incident title
                   <input
                     style={fieldStyle}
                     required
+                    maxLength={200}
                     value={newIncident.title}
                     placeholder="e.g. Database replication failure"
-                    onChange={(e) =>
+                    onChange={(event) =>
                       setNewIncident({
                         ...newIncident,
-                        title: e.target.value,
+                        title: event.target.value,
                       })
                     }
                   />
@@ -380,12 +627,13 @@ function App() {
                       resize: "vertical",
                     }}
                     required
+                    maxLength={2000}
                     value={newIncident.description}
-                    placeholder="Describe what happened and which systems are affected..."
-                    onChange={(e) =>
+                    placeholder="Describe the incident and its potential impact..."
+                    onChange={(event) =>
                       setNewIncident({
                         ...newIncident,
-                        description: e.target.value,
+                        description: event.target.value,
                       })
                     }
                   />
@@ -403,10 +651,10 @@ function App() {
                     <select
                       style={fieldStyle}
                       value={newIncident.severity}
-                      onChange={(e) =>
+                      onChange={(event) =>
                         setNewIncident({
                           ...newIncident,
-                          severity: e.target.value,
+                          severity: event.target.value,
                         })
                       }
                     >
@@ -418,56 +666,74 @@ function App() {
                   </label>
 
                   <label style={labelStyle}>
-                    RTO (minutes)
+                    RTO target (minutes)
                     <input
                       style={fieldStyle}
                       type="number"
                       min="1"
+                      step="1"
                       required
-                      value={newIncident.rto_minutes}
-                      onChange={(e) =>
+                      value={
+                        Number.isFinite(newIncident.rto_minutes)
+                          ? newIncident.rto_minutes
+                          : ""
+                      }
+                      onChange={(event) =>
                         setNewIncident({
                           ...newIncident,
-                          rto_minutes: Number(e.target.value),
+                          rto_minutes: event.target.valueAsNumber,
                         })
                       }
                     />
+                    <small style={{ color: "#8493aa" }}>
+                      Must be a positive whole number.
+                    </small>
                   </label>
 
                   <label style={labelStyle}>
-                    RPO (minutes)
+                    RPO target (minutes)
                     <input
                       style={fieldStyle}
                       type="number"
-                      min="1"
+                      min="0"
+                      step="1"
                       required
-                      value={newIncident.rpo_minutes}
-                      onChange={(e) =>
+                      value={
+                        Number.isFinite(newIncident.rpo_minutes)
+                          ? newIncident.rpo_minutes
+                          : ""
+                      }
+                      onChange={(event) =>
                         setNewIncident({
                           ...newIncident,
-                          rpo_minutes: Number(e.target.value),
+                          rpo_minutes: event.target.valueAsNumber,
                         })
                       }
                     />
+                    <small style={{ color: "#8493aa" }}>
+                      Zero is allowed; fractions are not.
+                    </small>
                   </label>
                 </div>
 
                 <label style={labelStyle}>
-                  Affected Services
+                  Affected services
                   <input
                     style={fieldStyle}
                     required
+                    maxLength={1000}
                     value={newIncident.affected_services}
                     placeholder="postgresql, customer-api, payment-service"
-                    onChange={(e) =>
+                    onChange={(event) =>
                       setNewIncident({
                         ...newIncident,
-                        affected_services: e.target.value,
+                        affected_services: event.target.value,
                       })
                     }
                   />
                   <small style={{ color: "#8493aa" }}>
-                    Separate service names with commas.
+                    Separate service names with commas. Duplicate names are
+                    removed automatically.
                   </small>
                 </label>
 
@@ -483,13 +749,9 @@ function App() {
                     type="submit"
                     disabled={saving}
                     style={{
-                      background: "#4778f5",
-                      color: "white",
-                      border: "none",
-                      borderRadius: "7px",
-                      padding: "12px 20px",
+                      ...primaryButtonStyle,
                       cursor: saving ? "wait" : "pointer",
-                      fontWeight: 700,
+                      opacity: saving ? 0.7 : 1,
                     }}
                   >
                     {saving ? "Saving..." : "Save Incident"}
@@ -497,45 +759,86 @@ function App() {
 
                   <button
                     type="button"
-                    onClick={() => setShowCreateForm(false)}
-                    style={{
-                      background: "#26344c",
-                      color: "white",
-                      border: "none",
-                      borderRadius: "7px",
-                      padding: "12px 20px",
-                      cursor: "pointer",
+                    disabled={saving}
+                    onClick={() => {
+                      setShowCreateForm(false);
+                      setFormError("");
                     }}
+                    style={secondaryButtonStyle}
                   >
                     Cancel
                   </button>
                 </div>
 
+                {formError && (
+                  <div className="error-message" role="alert">
+                    {formError}
+                  </div>
+                )}
+
                 {formMessage && (
-                  <p style={{ color: "#42d69b", marginTop: "15px" }}>
+                  <div className="success-message" role="status">
                     {formMessage}
-                  </p>
+                  </div>
                 )}
               </form>
             </section>
           )}
 
-          {loading && <p>Loading RecoverAI data...</p>}
-          {error && <p className="red">API Error: {error}</p>}
+          {!isIncidentPage && renderModule()}
 
-          {!loading && !error && (
+          {isIncidentPage && loading && (
+            <div className="empty-state" role="status" aria-live="polite">
+              <strong>Loading incident workspace</strong>
+              <p>Retrieving incidents and their risk and recovery analysis.</p>
+            </div>
+          )}
+
+          {isIncidentPage && error && (
+            <div className="error-message" role="alert">
+              <strong>Unable to retrieve incident data.</strong>
+              <p>{error}</p>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => void loadDashboard()}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {isIncidentPage && !loading && !error && (
             <>
               <div className="metric-grid">
                 <div className="metric-card">
                   <span className="metric-label">TOTAL INCIDENTS</span>
                   <strong>{totalIncidents}</strong>
-                  <span className="metric-note">Database records</span>
+                  <span className="metric-note">Current tenant records</span>
+                </div>
+
+                <div className="metric-card">
+                  <span className="metric-label">OPEN INCIDENTS</span>
+                  <strong>{openIncidents}</strong>
+                  <span className="metric-note">Not yet resolved</span>
+                </div>
+
+                <div className="metric-card">
+                  <span className="metric-label">HIGH-RISK OPEN</span>
+                  <strong className="red">{highRiskOpenIncidents}</strong>
+                  <span className="metric-note">Risk score 60 or higher</span>
+                </div>
+
+                <div className="metric-card">
+                  <span className="metric-label">RESOLVED INCIDENTS</span>
+                  <strong>{resolvedIncidents}</strong>
+                  <span className="metric-note">Marked as resolved</span>
                 </div>
 
                 <div className="metric-card">
                   <span className="metric-label">CRITICAL INCIDENTS</span>
                   <strong className="red">{criticalIncidents}</strong>
-                  <span className="metric-note">Require attention</span>
+                  <span className="metric-note">Severity: critical</span>
                 </div>
 
                 <div className="metric-card">
@@ -544,30 +847,119 @@ function App() {
                     {maximumRisk}
                     <span className="score-unit">/100</span>
                   </strong>
-                  <span className="metric-note red">Calculated by risk engine</span>
-                </div>
-
-                <div className="metric-card">
-                  <span className="metric-label">RECOVERY ACTIONS</span>
-                  <strong>{recommendations.length}</strong>
                   <span className="metric-note">
-                    For selected incident
+                    Prototype risk engine result
                   </span>
                 </div>
               </div>
 
-              <div className="content-grid">
-                <section className="panel incident-panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>Recent Incidents</h2>
-                      <p>Click an incident to inspect its details</p>
-                    </div>
-                    <span className="count-badge">
-                      {totalIncidents} EVENTS
-                    </span>
+              <section className="panel incident-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>
+                      {activePage === "Risk Intelligence"
+                        ? "Incident Risk Intelligence"
+                        : activePage === "Incidents"
+                          ? "Incident Register"
+                          : "Recent Incidents"}
+                    </h2>
+                    <p>
+                      Select a record to review its risk factors and recovery
+                      recommendations.
+                    </p>
                   </div>
+                  <span className="count-badge">
+                    {filteredIncidents.length} / {totalIncidents} RECORDS
+                  </span>
+                </div>
 
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "10px",
+                    flexWrap: "wrap",
+                    marginBottom: "18px",
+                  }}
+                >
+                  <input
+                    style={{
+                      flex: "1 1 230px",
+                      maxWidth: "420px",
+                    }}
+                    aria-label="Search incidents"
+                    placeholder="Search title, description or affected service..."
+                    value={searchText}
+                    onChange={(event) => setSearchText(event.target.value)}
+                  />
+
+                  <select
+                    style={{ flex: "0 1 170px" }}
+                    aria-label="Filter by severity"
+                    value={severityFilter}
+                    onChange={(event) => setSeverityFilter(event.target.value)}
+                  >
+                    <option value="all">All severities</option>
+                    <option value="critical">Critical</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+
+                  <select
+                    style={{ flex: "0 1 200px" }}
+                    aria-label="Filter by incident status"
+                    value={statusFilter}
+                    onChange={(event) => setStatusFilter(event.target.value)}
+                  >
+                    <option value="all">All statuses</option>
+                    <option value="detected">Detected</option>
+                    <option value="investigating">Investigating</option>
+                    <option value="recovery_in_progress">
+                      Recovery in progress
+                    </option>
+                    <option value="resolved">Resolved</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      setSearchText("");
+                      setSeverityFilter("all");
+                      setStatusFilter("all");
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+
+                {filteredIncidents.length === 0 ? (
+                  <div className="empty-state">
+                    <strong>
+                      {data.length === 0
+                        ? "No incidents registered"
+                        : "No matching incidents"}
+                    </strong>
+                    <p>
+                      {data.length === 0
+                        ? "Create an incident to begin reviewing risk and recovery recommendations."
+                        : "Try changing the search term or filters."}
+                    </p>
+                    {data.length > 0 && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          setSearchText("");
+                          setSeverityFilter("all");
+                          setStatusFilter("all");
+                        }}
+                      >
+                        Reset filters
+                      </button>
+                    )}
+                  </div>
+                ) : (
                   <div className="table-wrapper">
                     <table>
                       <thead>
@@ -575,18 +967,28 @@ function App() {
                           <th>INCIDENT</th>
                           <th>SEVERITY</th>
                           <th>STATUS</th>
-                          <th>RISK</th>
+                          <th>RISK SCORE</th>
+                          <th>CREATED</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {data.map((item) => (
+                        {filteredIncidents.map((item) => (
                           <tr
                             key={item.incident.id}
+                            role="button"
+                            aria-label={`View incident ${item.incident.title}`}
+                            aria-selected={
+                              selectedIncidentId === item.incident.id
+                            }
                             onClick={() =>
                               setSelectedIncidentId(item.incident.id)
                             }
                             onKeyDown={(event) => {
-                              if (event.key === "Enter") {
+                              if (
+                                event.key === "Enter" ||
+                                event.key === " "
+                              ) {
+                                event.preventDefault();
                                 setSelectedIncidentId(item.incident.id);
                               }
                             }}
@@ -602,79 +1004,66 @@ function App() {
                           >
                             <td>
                               <strong>{item.incident.title}</strong>
-                              <small>{item.incident.tenant_id}</small>
+                              <small>
+                                {item.incident.affected_services.join(", ")}
+                              </small>
                             </td>
                             <td>
                               <span className="severity">
-                                {item.incident.severity.toUpperCase()}
+                                {formatSeverity(
+                                  item.incident.severity
+                                ).toUpperCase()}
                               </span>
                             </td>
                             <td>
-                              <span className="status">
-                                {item.incident.status.toUpperCase()}
+                              <span
+                                className={`status-badge ${item.incident.status}`}
+                              >
+                                {formatStatus(item.incident.status)}
                               </span>
                             </td>
                             <td className="risk-value">
                               {item.risk.risk_score}/100
                             </td>
+                            <td>{formatDate(item.incident.created_at)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                </section>
-
-                <section className="panel health-panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>Platform Components</h2>
-                      <p>Development environment</p>
-                    </div>
-                  </div>
-
-                  {["API Service", "PostgreSQL", "Risk Engine"].map(
-                    (service) => (
-                      <div className="service-row" key={service}>
-                        <div className="service-icon">◆</div>
-                        <span>{service}</span>
-                        <span className="healthy">Connected</span>
-                      </div>
-                    )
-                  )}
-
-                  <div className="health-footer">
-                    <span className="status-dot"></span>
-                    API data successfully retrieved
-                  </div>
-                </section>
-              </div>
+                )}
+              </section>
 
               {selectedIncident && (
-                <section
-                  className="panel"
-                  style={{ marginBottom: "20px" }}
-                >
+                <section className="panel" style={{ marginBottom: "20px" }}>
                   <div className="panel-heading">
                     <div>
                       <p className="eyebrow">INCIDENT DETAILS</p>
                       <h2>{selectedIncident.incident.title}</h2>
-                      <p>
-                        Incident ID: {selectedIncident.incident.id}
-                      </p>
+                      <p>Incident ID: {selectedIncident.incident.id}</p>
                     </div>
                     <span className="severity">
-                      {selectedIncident.incident.severity.toUpperCase()}
+                      {formatSeverity(
+                        selectedIncident.incident.severity
+                      ).toUpperCase()}
                     </span>
                   </div>
 
-                  <p style={{ color: "#aab7cb", fontSize: "13px" }}>
+                  <p
+                    style={{
+                      color: "#aab7cb",
+                      fontSize: "13px",
+                      lineHeight: 1.7,
+                    }}
+                  >
                     {selectedIncident.incident.description}
                   </p>
 
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(150px, 1fr))",
                       gap: "12px",
                       margin: "20px 0",
                     }}
@@ -707,24 +1096,128 @@ function App() {
 
                     <div className="metric-card">
                       <span className="metric-label">CURRENT STATUS</span>
-                      <strong style={{ fontSize: "20px" }}>
-                        {selectedIncident.incident.status.toUpperCase()}
+                      <strong style={{ fontSize: "17px" }}>
+                        {formatStatus(selectedIncident.incident.status)}
                       </strong>
-                      <span className="metric-note">Incident state</span>
+                      <span className="metric-note">Incident lifecycle</span>
                     </div>
                   </div>
 
+                  <div style={{ margin: "24px 0" }}>
+                    <h3 style={{ fontSize: "14px", marginBottom: "14px" }}>
+                      Incident lifecycle
+                    </h3>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(130px, 1fr))",
+                        gap: "9px",
+                      }}
+                    >
+                      {STATUS_STEPS.map((step, index) => {
+                        const currentIndex = STATUS_STEPS.indexOf(
+                          selectedIncident.incident.status
+                        );
+                        const isComplete =
+                          currentIndex >= 0 && index <= currentIndex;
+                        const isCurrent =
+                          selectedIncident.incident.status === step;
+
+                        return (
+                          <div
+                            key={step}
+                            style={{
+                              padding: "12px",
+                              borderRadius: "8px",
+                              border: isCurrent
+                                ? "1px solid #7796f5"
+                                : "1px solid #26354e",
+                              background: isComplete
+                                ? "#1b2945"
+                                : "#101a2b",
+                              color: isComplete ? "#dce6ff" : "#8795ad",
+                            }}
+                          >
+                            <small
+                              style={{
+                                display: "block",
+                                marginBottom: "6px",
+                                color: isCurrent ? "#91a9f8" : "inherit",
+                              }}
+                            >
+                              STEP {index + 1}
+                            </small>
+                            <strong style={{ fontSize: "11px" }}>
+                              {formatStatus(step)}
+                            </strong>
+                            {isCurrent && (
+                              <small
+                                style={{
+                                  display: "block",
+                                  marginTop: "6px",
+                                  color: "#91a9f8",
+                                }}
+                              >
+                                Current stage
+                              </small>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "12px",
+                      flexWrap: "wrap",
+                      marginBottom: "20px",
+                    }}
+                  >
+                    {STATUS_FLOW[selectedIncident.incident.status] ? (
+                      <button
+                        type="button"
+                        style={primaryButtonStyle}
+                        disabled={updatingStatus}
+                        onClick={() =>
+                          void advanceIncidentStatus(
+                            selectedIncident.incident
+                          )
+                        }
+                      >
+                        {updatingStatus
+                          ? "Updating..."
+                          : `Advance to ${formatStatus(
+                              STATUS_FLOW[selectedIncident.incident.status]
+                            )}`}
+                      </button>
+                    ) : (
+                      <span className="count-badge">INCIDENT RESOLVED</span>
+                    )}
+
+                    <span className="metric-note">
+                      Status transitions are recorded in the audit log.
+                    </span>
+                  </div>
+
                   <h3 style={{ fontSize: "14px", marginTop: "25px" }}>
-                    Affected Services
+                    Affected services
                   </h3>
 
-                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "8px",
+                      flexWrap: "wrap",
+                    }}
+                  >
                     {selectedIncident.incident.affected_services.map(
                       (service) => (
-                        <span
-                          key={service}
-                          className="count-badge"
-                        >
+                        <span key={service} className="count-badge">
                           {service}
                         </span>
                       )
@@ -738,14 +1231,15 @@ function App() {
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(230px, 1fr))",
                       gap: "25px",
                       marginTop: "28px",
                     }}
                   >
                     <div>
                       <h3 style={{ fontSize: "14px" }}>
-                        Risk Factor Analysis
+                        Risk factor analysis
                       </h3>
                       {Object.entries(
                         selectedIncident.risk.factor_scores ?? {}
@@ -771,7 +1265,7 @@ function App() {
 
                     <div>
                       <h3 style={{ fontSize: "14px" }}>
-                        Weighted Contributions
+                        Weighted contributions
                       </h3>
                       {Object.entries(
                         selectedIncident.risk.weighted_contributions ?? {}
@@ -803,7 +1297,8 @@ function App() {
                   <div>
                     <h2>Recovery Intelligence</h2>
                     <p>
-                      Recommendations for the selected incident
+                      Recommendations for the selected incident. Actions are
+                      advisory and are not executed automatically.
                     </p>
                   </div>
                   <span className="recommendation-count">
@@ -811,36 +1306,55 @@ function App() {
                   </span>
                 </div>
 
-                {recommendations.map((item, index) => (
-                  <div
-                    className="recovery-item"
-                    key={`${item.action}-${index}`}
-                  >
-                    <span
-                      className={`priority ${
-                        item.priority.toLowerCase() === "critical"
-                          ? "critical"
-                          : "high"
-                      }`}
-                    >
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                    <div>
-                      <strong>{item.action}</strong>
-                      <p>
-                        {item.description ??
-                          "Recovery action recommended by the engine."}
-                      </p>
-                    </div>
-                    <span className="priority-label">
-                      {item.priority.toUpperCase()}
-                    </span>
+                {!selectedIncident ? (
+                  <div className="empty-state">
+                    <strong>Select an incident</strong>
+                    <p>
+                      Choose an incident above to view its recovery
+                      recommendations.
+                    </p>
                   </div>
-                ))}
+                ) : recommendations.length === 0 ? (
+                  <div className="empty-state">
+                    <strong>No recovery recommendations</strong>
+                    <p>
+                      The recovery engine did not return recommendations for
+                      this incident.
+                    </p>
+                  </div>
+                ) : (
+                  recommendations.map((item, index) => (
+                    <div
+                      className="recovery-item"
+                      key={`${item.action}-${index}`}
+                    >
+                      <span
+                        className={`priority ${
+                          item.priority.toLowerCase() === "critical"
+                            ? "critical"
+                            : "high"
+                        }`}
+                      >
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <div>
+                        <strong>{item.action}</strong>
+                        <p>
+                          {item.description ??
+                            "Recovery action recommended by the engine."}
+                        </p>
+                      </div>
+                      <span className="priority-label">
+                        {item.priority.toUpperCase()}
+                      </span>
+                    </div>
+                  ))
+                )}
 
                 <p className="metric-note">
                   Execution mode:{" "}
-                  {selectedIncident?.recovery.execution_mode}
+                  {selectedIncident?.recovery.execution_mode ??
+                    "No incident selected"}
                 </p>
               </section>
 
