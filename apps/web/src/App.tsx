@@ -708,7 +708,7 @@ function App() {
             <strong>{formatPageLabel(activePage)}</strong>
           </div>
           <div className="topbar-right">
-            <span className="environment">DEVELOPMENT</span>
+            <span className="environment">PRODUCTION</span>
             <div className="avatar" aria-label="RecoverAI workspace">
               RA
             </div>
