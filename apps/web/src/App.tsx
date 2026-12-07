@@ -7,6 +7,8 @@ import ServiceDependencyDashboard from "./ServiceDependencyDashboard";
 import DisasterSimulation from "./DisasterSimulation";
 import ResilienceDashboard from "./ResilienceDashboard";
 import AuditLogs from "./AuditLogs";
+import RegionalArchitectureDashboard from "./RegionalArchitectureDashboard";
+import RegionalRecoveryGovernance from "./RegionalRecoveryGovernance";
 import "./App.css";
 
 type Incident = {
@@ -25,8 +27,16 @@ type Incident = {
 type Risk = {
   risk_score: number;
   risk_level: string;
-  factor_scores: Record<string, number>;
+  factor_scores: Record<string, number | null>;
   weighted_contributions: Record<string, number>;
+  regional_exposure_diagnostics?: {
+    unavailable_reason?: string;
+    matched_affected_service_count?: number;
+    services_with_region_record_count?: number;
+    services_without_region_count?: number;
+    services_with_missing_region_record_count?: number;
+    services_with_assessable_region_count?: number;
+  } | null;
 };
 
 type Recommendation = {
@@ -39,7 +49,69 @@ type Recovery = {
   recommendations: Recommendation[];
   recommendation_count: number;
   execution_mode: string;
+  regional_priority_summary?: {
+    assessment_count?: number;
+    average_region_priority_score?: number | null;
+    highest_region_priority_score?: number | null;
+  } | null;
 };
+
+type RecoveryApiResponse = {
+  recommendations?: unknown;
+  recommendation_count?: number;
+  execution_mode?: string;
+  recovery_plan?: unknown;
+  recovery_steps?: unknown;
+  regional_priority_summary?: Recovery["regional_priority_summary"];
+};
+
+function normalizeRecoveryResponse(payload: RecoveryApiResponse): Recovery {
+  const plan = payload.recovery_plan;
+  const planObject =
+    plan && typeof plan === "object" && !Array.isArray(plan)
+      ? (plan as Record<string, unknown>)
+      : {};
+
+  const candidates = [
+    payload.recommendations,
+    planObject.recommendations,
+    planObject.steps,
+    planObject.recovery_steps,
+    payload.recovery_steps,
+    Array.isArray(plan) ? plan : undefined,
+  ];
+
+  const rawItems =
+    candidates.find((value) => Array.isArray(value)) as unknown[] | undefined;
+
+  const recommendations: Recommendation[] = (rawItems ?? [])
+    .filter(
+      (item): item is Record<string, unknown> =>
+        item !== null && typeof item === "object"
+    )
+    .map((item, index) => ({
+      action: String(
+        item.action ?? item.name ?? item.service ?? `Recovery step ${index + 1}`
+      ),
+      priority: String(item.priority ?? item.priority_score ?? index + 1),
+      description:
+        typeof item.description === "string"
+          ? item.description
+          : typeof item.reason === "string"
+            ? item.reason
+            : typeof item.service === "string"
+              ? `Affected service: ${item.service}`
+              : undefined,
+    }));
+
+  return {
+    recommendations,
+    recommendation_count:
+      payload.recommendation_count ?? length,
+    execution_mode: payload.execution_mode ?? "Recommendation only",
+    regional_priority_summary: payload.regional_priority_summary ?? null,
+  };
+}
 
 type IncidentDetails = {
   incident: Incident;
@@ -56,7 +128,7 @@ type NewIncident = {
   rpo_minutes: number;
 };
 
-const STATUS_FLOW: Record<string, string> = {
+const STATUS_FDÜŞÜK: Record<string, string> = {
   detected: "investigating",
   investigating: "recovery_in_progress",
   recovery_in_progress: "resolved",
@@ -93,10 +165,39 @@ const menuItems = [
   "Service Inventory",
   "Disaster Simulation",
   "Resilience Assessment",
+  "Regional Architecture",
+  "Regional Recovery Governance",
   "Audit & Security",
 ];
 
-const menuIcons = ["◈", "◉", "⌕", "↗", "▦", "⚡", "◇", "♧"];
+const PAGE_LABELS: Record<string, string> = {
+  "Overview": "Overview",
+  "Incidents": "Incidents",
+  "Risk Intelligence": "Risk Intelligence",
+  "Recovery Plans": "Recovery Plans",
+  "Service Inventory": "Service Inventory",
+  "Disaster Simulation": "Disaster Simulation",
+  "Resilience Assessment": "Resilience Assessment",
+  "Regional Architecture": "Regional Architecture",
+  "Regional Recovery Governance": "Regional Recovery Governance",
+  "Audit & Security": "Audit & Security",
+};
+
+function formatPageLabel(page: string) {
+  return PAGE_LABELS[page] ?? page;
+}
+
+function formatExecutionMode(mode?: string | null) {
+  if (!mode) return "No incident selected";
+  const labels: Record<string, string> = {
+    recommendation_only: "Recommendation only",
+  };
+  return labels[mode] ?? mode;
+}
+
+
+
+const menuIcons = ["⌂", "▤", "⌕", "↻", "▦", "⚡", "◇", "◎"];
 
 const fieldStyle: CSSProperties = {
   width: "100%",
@@ -144,11 +245,83 @@ function formatSeverity(severity: string) {
   return SEVERITY_LABELS[severity] ?? severity;
 }
 
+
+function formatIncidentTitle(title: string) {
+  const labels: Record<string, string> = {
+    "Primary Database Failure": "Primary Database Failure",
+  };
+  return labels[title] ?? title;
+}
+
+function formatIncidentDescription(description: string) {
+  const labels: Record<string, string> = {
+    "Primary PostgreSQL database becomes unavailable":
+      "The primary PostgreSQL database becomes unavailable.",
+  };
+  return labels[description] ?? description;
+}
+
+function formatServiceName(service: string) {
+  const labels: Record<string, string> = {
+    "customer-api": "Customer API",
+    "payment-service": "Payment Service",
+    postgresql: "PostgreSQL",
+  };
+  return labels[service] ?? service;
+}
+
+function formatPriority(priority: string) {
+  const labels: Record<string, string> = {
+    critical: "CRITICAL",
+    high: "HIGH",
+    medium: "MEDIUM",
+    low: "DÜŞÜK",
+  };
+  return labels[priority.toLowerCase()] ?? priority;
+}
+function formatNumber(value: number, maximumFractionDigits = 2) {
+  return new Intl.NumberFormat("en-GB", {
+    maximumFractionDigits,
+  }).format(value);
+}
+
+function formatFactorLabel(key: string) {
+  const labels: Record<string, string> = {
+    severity: "Incident severity",
+    service_impact: "Service impact",
+    service_criticality: "Service criticality",
+    rto_pressure: "RTO pressure",
+    rpo_pressure: "RPO pressure",
+    regional_exposure: "Regional exposure",
+  };
+
+  return labels[key] ?? key.replaceAll("_", " ");
+}
+
+function formatRegionalExposureReason(reason?: string) {
+  const reasons: Record<string, string> = {
+    no_matching_affected_services:
+      "Affected services envanterde eşleştirilemedi.",
+    service_region_not_assigned:
+      "Eşleşen hizmetlere henüz bir bölge atanmamış.",
+    region_record_not_found:
+      "Hizmetin atanmış bölge kaydı bulunamadı.",
+    region_configuration_incomplete:
+      "Bölgenin durum veya kurtarma modu bilgisi eksik ya da tanınmıyor.",
+    partial_coverage:
+      "Bazı etkilenen hizmetler için bölge bilgisi mevcut değil.",
+    available: "Regional exposure bilgisi mevcut.",
+  };
+
+  return reasons[reason ?? ""] ??
+    "Regional exposure hesaplanamad?; b?lge envanterini kontrol edin.";
+}
+
 function formatDate(date: string) {
   const parsed = new Date(date);
 
   if (Number.isNaN(parsed.getTime())) {
-    return "Unknown date";
+    return "Bilinmeyen tarih";
   }
 
   return parsed.toLocaleString("en-GB", {
@@ -223,7 +396,7 @@ function App() {
         incidents.map(async (incident) => {
           const [risk, recovery] = await Promise.all([
             apiRequest<Risk>(`/incidents/${incident.id}/risk`),
-            apiRequest<Recovery>(`/incidents/${incident.id}/recovery`),
+            apiRequest<RecoveryApiResponse>(`/incidents/${incident.id}/recovery`).then(normalizeRecoveryResponse),
           ]);
 
           return { incident, risk, recovery };
@@ -361,7 +534,7 @@ function App() {
   }
 
   async function advanceIncidentStatus(incident: Incident) {
-    const nextStatus = STATUS_FLOW[incident.status];
+    const nextStatus = STATUS_FDÜŞÜK[incident.status];
 
     if (!nextStatus || updatingStatus) return;
 
@@ -445,8 +618,10 @@ function App() {
   const factorLabels: Record<string, string> = {
     severity: "Incident severity",
     service_impact: "Service impact",
+    service_criticality: "Service criticality",
     rto_pressure: "RTO pressure",
     rpo_pressure: "RPO pressure",
+    regional_exposure: "Regional exposure",
   };
 
   function renderModule() {
@@ -459,6 +634,10 @@ function App() {
         return <DisasterSimulation />;
       case "Resilience Assessment":
         return <ResilienceDashboard />;
+      case "Regional Architecture":
+        return <RegionalArchitectureDashboard />;
+      case "Regional Recovery Governance":
+        return <RegionalRecoveryGovernance />;
       case "Audit & Security":
         return <AuditLogs />;
       default:
@@ -505,7 +684,7 @@ function App() {
               <span className="menu-icon" aria-hidden="true">
                 {menuIcons[index]}
               </span>
-              <span>{item}</span>
+              <span>{formatPageLabel(item)}</span>
             </button>
           ))}
         </nav>
@@ -514,8 +693,8 @@ function App() {
           <div className="system-status">
             <span className="status-dot"></span>
             <div>
-              <strong>Authenticated</strong>
-              <small>Secure API session</small>
+              <strong>Authentication Verified</strong>
+              <small>Secure API Session</small>
             </div>
           </div>
           <p>RECOVERAI · VERSION 0.8.0</p>
@@ -526,7 +705,7 @@ function App() {
         <header className="topbar">
           <div>
             <span className="breadcrumb">Workspace / </span>
-            <strong>{activePage}</strong>
+            <strong>{formatPageLabel(activePage)}</strong>
           </div>
           <div className="topbar-right">
             <span className="environment">DEVELOPMENT</span>
@@ -540,10 +719,9 @@ function App() {
           <div className="page-heading">
             <div>
               <p className="eyebrow">ENGINEERING & CONSULTING INITIATIVE</p>
-              <h1>{activePage}</h1>
+              <h1>{formatPageLabel(activePage)}</h1>
               <p className="subtitle">
-                Assess infrastructure risks, improve resilience and design
-                tailored disaster recovery strategies.
+                Assess infrastructure risks, improve resilience, and design tailored disaster recovery strategies.
               </p>
             </div>
 
@@ -790,7 +968,7 @@ function App() {
           {isIncidentPage && loading && (
             <div className="empty-state" role="status" aria-live="polite">
               <strong>Loading incident workspace</strong>
-              <p>Retrieving incidents and their risk and recovery analysis.</p>
+              <p>Incidents, risk analizleri ve kurtarma önerileri yükleniyor.</p>
             </div>
           )}
 
@@ -814,7 +992,7 @@ function App() {
                 <div className="metric-card">
                   <span className="metric-label">TOTAL INCIDENTS</span>
                   <strong>{totalIncidents}</strong>
-                  <span className="metric-note">Current tenant records</span>
+                  <span className="metric-note">Current workspace records</span>
                 </div>
 
                 <div className="metric-card">
@@ -824,9 +1002,9 @@ function App() {
                 </div>
 
                 <div className="metric-card">
-                  <span className="metric-label">HIGH-RISK OPEN</span>
+                  <span className="metric-label">HIGH-RISK OPEN INCIDENTS</span>
                   <strong className="red">{highRiskOpenIncidents}</strong>
-                  <span className="metric-note">Risk score 60 or higher</span>
+                  <span className="metric-note">Risk score of 60 or higher</span>
                 </div>
 
                 <div className="metric-card">
@@ -842,7 +1020,7 @@ function App() {
                 </div>
 
                 <div className="metric-card">
-                  <span className="metric-label">MAXIMUM RISK SCORE</span>
+                  <span className="metric-label">HIGHEST RISK SCORE</span>
                   <strong>
                     {maximumRisk}
                     <span className="score-unit">/100</span>
@@ -858,18 +1036,18 @@ function App() {
                   <div>
                     <h2>
                       {activePage === "Risk Intelligence"
-                        ? "Incident Risk Intelligence"
+                        ? "Incident Risk Analysis"
                         : activePage === "Incidents"
-                          ? "Incident Register"
+                          ? "Incident Record"
                           : "Recent Incidents"}
                     </h2>
                     <p>
-                      Select a record to review its risk factors and recovery
-                      recommendations.
+                      Select a record to review its risk factors and recovery recommendations.
+
                     </p>
                   </div>
                   <span className="count-badge">
-                    {filteredIncidents.length} / {totalIncidents} RECORDS
+                    {filteredIncidents.length} / {totalIncidents} RECORD
                   </span>
                 </div>
 
@@ -942,7 +1120,7 @@ function App() {
                     </strong>
                     <p>
                       {data.length === 0
-                        ? "Create an incident to begin reviewing risk and recovery recommendations."
+                        ? "Create an incident to begin reviewing risk and recovery "
                         : "Try changing the search term or filters."}
                     </p>
                     {data.length > 0 && (
@@ -976,7 +1154,7 @@ function App() {
                           <tr
                             key={item.incident.id}
                             role="button"
-                            aria-label={`View incident ${item.incident.title}`}
+                            aria-label={`View incident ${formatIncidentTitle(item.incident.title)}`}
                             aria-selected={
                               selectedIncidentId === item.incident.id
                             }
@@ -993,7 +1171,7 @@ function App() {
                               }
                             }}
                             tabIndex={0}
-                            title="View incident details"
+                            title="Olay ayrıntılarını görüntüle"
                             style={{
                               cursor: "pointer",
                               background:
@@ -1003,9 +1181,9 @@ function App() {
                             }}
                           >
                             <td>
-                              <strong>{item.incident.title}</strong>
+                              <strong>{formatIncidentTitle(item.incident.title)}</strong>
                               <small>
-                                {item.incident.affected_services.join(", ")}
+                                {item.incident.affected_services.map(formatServiceName).join(", ")}
                               </small>
                             </td>
                             <td>
@@ -1039,7 +1217,7 @@ function App() {
                   <div className="panel-heading">
                     <div>
                       <p className="eyebrow">INCIDENT DETAILS</p>
-                      <h2>{selectedIncident.incident.title}</h2>
+                      <h2>{formatIncidentTitle(selectedIncident.incident.title)}</h2>
                       <p>Incident ID: {selectedIncident.incident.id}</p>
                     </div>
                     <span className="severity">
@@ -1056,7 +1234,7 @@ function App() {
                       lineHeight: 1.7,
                     }}
                   >
-                    {selectedIncident.incident.description}
+                    {formatIncidentDescription(selectedIncident.incident.description)}
                   </p>
 
                   <div
@@ -1178,7 +1356,7 @@ function App() {
                       marginBottom: "20px",
                     }}
                   >
-                    {STATUS_FLOW[selectedIncident.incident.status] ? (
+                    {STATUS_FDÜŞÜK[selectedIncident.incident.status] ? (
                       <button
                         type="button"
                         style={primaryButtonStyle}
@@ -1191,8 +1369,8 @@ function App() {
                       >
                         {updatingStatus
                           ? "Updating..."
-                          : `Advance to ${formatStatus(
-                              STATUS_FLOW[selectedIncident.incident.status]
+                          : `Advance to: ${formatStatus(
+                              STATUS_FDÜŞÜK[selectedIncident.incident.status]
                             )}`}
                       </button>
                     ) : (
@@ -1200,7 +1378,7 @@ function App() {
                     )}
 
                     <span className="metric-note">
-                      Status transitions are recorded in the audit log.
+                      Status changes are recorded in the audit log.
                     </span>
                   </div>
 
@@ -1256,9 +1434,26 @@ function App() {
                           }}
                         >
                           <span style={{ color: "#aab7cb" }}>
-                            {factorLabels[key] ?? key}
+                            {factorLabels[key] ?? formatFactorLabel(key)}
                           </span>
-                          <strong>{value}/100</strong>
+                          {value === null || value === undefined ? (
+                            <span
+                              title={
+                                key === "regional_exposure"
+                                  ? formatRegionalExposureReason(
+                                      selectedIncident.risk
+                                        .regional_exposure_diagnostics
+                                        ?.unavailable_reason
+                                    )
+                                  : "Bu faktör için veri mevcut değil."
+                              }
+                              style={{ color: "#aab7cb", fontWeight: 600 }}
+                            >
+                              No data
+                            </span>
+                          ) : (
+                            <strong>{formatNumber(value, 0)}/100</strong>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1282,9 +1477,9 @@ function App() {
                           }}
                         >
                           <span style={{ color: "#aab7cb" }}>
-                            {factorLabels[key] ?? key}
+                            {factorLabels[key] ?? formatFactorLabel(key)}
                           </span>
-                          <strong>{value}</strong>
+                          <strong>{formatNumber(value)}</strong>
                         </div>
                       ))}
                     </div>
@@ -1297,8 +1492,7 @@ function App() {
                   <div>
                     <h2>Recovery Intelligence</h2>
                     <p>
-                      Recommendations for the selected incident. Actions are
-                      advisory and are not executed automatically.
+                      Recommendations for the selected incident. These recommendations are informational and are not applied automatically.
                     </p>
                   </div>
                   <span className="recommendation-count">
@@ -1310,16 +1504,16 @@ function App() {
                   <div className="empty-state">
                     <strong>Select an incident</strong>
                     <p>
-                      Choose an incident above to view its recovery
-                      recommendations.
+                      Select an incident above to view recovery recommendations.
+
                     </p>
                   </div>
                 ) : recommendations.length === 0 ? (
                   <div className="empty-state">
-                    <strong>No recovery recommendations</strong>
+                    <strong>No recovery recommendations found</strong>
                     <p>
-                      The recovery engine did not return recommendations for
-                      this incident.
+                      The recovery engine did not generate recommendations for this incident.
+
                     </p>
                   </div>
                 ) : (
@@ -1341,11 +1535,11 @@ function App() {
                         <strong>{item.action}</strong>
                         <p>
                           {item.description ??
-                            "Recovery action recommended by the engine."}
+                            "Action recommended by the recovery engine."}
                         </p>
                       </div>
                       <span className="priority-label">
-                        {item.priority.toUpperCase()}
+                        {formatPriority(item.priority)}
                       </span>
                     </div>
                   ))
@@ -1353,8 +1547,7 @@ function App() {
 
                 <p className="metric-note">
                   Execution mode:{" "}
-                  {selectedIncident?.recovery.execution_mode ??
-                    "No incident selected"}
+                  {formatExecutionMode(selectedIncident?.recovery.execution_mode)}
                 </p>
               </section>
 

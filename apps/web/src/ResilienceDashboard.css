@@ -64,7 +64,8 @@
   color: #dce8f7;
 }
 
-.resilience-metrics {
+.resilience-metrics,
+.resilience-region-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
@@ -73,6 +74,7 @@
 
 .resilience-metric,
 .resilience-detail-grid > div {
+  min-width: 0;
   background: #152235;
   border: 1px solid #293b52;
   border-radius: 12px;
@@ -90,6 +92,174 @@
   display: block;
   margin-top: 10px;
   font-size: 26px;
+  overflow-wrap: anywhere;
+}
+
+/* Regional risk overview */
+
+.resilience-region-section {
+  margin: 24px 0;
+  padding: 20px;
+  border: 1px solid #293b52;
+  border-radius: 14px;
+  background: #121e2e;
+}
+
+.resilience-region-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.resilience-region-heading h3 {
+  margin: 8px 0;
+  font-size: 17px;
+}
+
+.resilience-region-heading p {
+  max-width: 650px;
+  margin: 0;
+  color: #91a1b7;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.resilience-region-metrics {
+  margin-bottom: 18px;
+}
+
+.resilience-highest-region {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 17px;
+  margin-bottom: 20px;
+  border: 1px solid #365675;
+  border-radius: 12px;
+  background: linear-gradient(120deg, #1b3550, #17263a);
+}
+
+.resilience-highest-region span,
+.resilience-highest-region small {
+  display: block;
+  color: #9fb3ca;
+  font-size: 11px;
+}
+
+.resilience-highest-region > div > strong {
+  display: block;
+  margin: 6px 0;
+  color: #e8f2ff;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.resilience-region-density {
+  flex-shrink: 0;
+  color: #82c5ff;
+  font-size: 29px;
+  font-weight: 800;
+}
+
+.resilience-region-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.resilience-region-list h4 {
+  margin: 0 0 3px;
+  color: #dce8f7;
+  font-size: 14px;
+}
+
+.resilience-region-item {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid #293b52;
+  border-radius: 11px;
+  background: #172538;
+}
+
+.resilience-region-item-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.resilience-region-item-heading > div {
+  min-width: 0;
+}
+
+.resilience-region-item-heading strong {
+  display: block;
+  color: #e5edf8;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.resilience-region-item-heading small {
+  display: block;
+  margin-top: 5px;
+  color: #91a1b7;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.resilience-region-item-heading > span {
+  flex-shrink: 0;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.resilience-region-bar {
+  width: 100%;
+  height: 8px;
+  margin: 13px 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #26374c;
+}
+
+.resilience-region-bar > div {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.3s ease;
+}
+
+.resilience-region-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 15px;
+}
+
+.resilience-region-breakdown span {
+  color: #9fb0c5;
+  font-size: 10px;
+}
+
+.resilience-unassigned-note {
+  margin-top: 16px;
+  padding: 13px;
+  border: 1px solid #665338;
+  border-radius: 9px;
+  background: #30291f;
+}
+
+.resilience-unassigned-note strong {
+  color: #f0c78e;
+  font-size: 12px;
+}
+
+.resilience-unassigned-note p {
+  margin: 6px 0 0;
+  color: #c5b69f;
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .resilience-content {
@@ -224,6 +394,7 @@
   display: block;
   margin-top: 8px;
   font-size: 19px;
+  overflow-wrap: anywhere;
 }
 
 .resilience-details h4 {
@@ -309,7 +480,8 @@
 }
 
 @media (max-width: 850px) {
-  .resilience-metrics {
+  .resilience-metrics,
+  .resilience-region-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -323,11 +495,13 @@
     padding: 17px;
   }
 
-  .resilience-heading {
+  .resilience-heading,
+  .resilience-region-heading {
     flex-direction: column;
   }
 
-  .resilience-metrics {
+  .resilience-metrics,
+  .resilience-region-metrics {
     grid-template-columns: 1fr 1fr;
   }
 
@@ -338,5 +512,17 @@
   .resilience-assessment-meta {
     flex-direction: column;
     gap: 8px;
+  }
+
+  .resilience-region-section {
+    padding: 13px;
+  }
+
+  .resilience-highest-region {
+    align-items: flex-start;
+  }
+
+  .resilience-region-density {
+    font-size: 23px;
   }
 }

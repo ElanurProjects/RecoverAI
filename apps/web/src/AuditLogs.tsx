@@ -1,4 +1,4 @@
-
+﻿
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest, downloadProtectedFile } from "./api";
 
@@ -9,7 +9,18 @@ type AuditLog = {
   resource_type: string;
   resource_id: string | null;
   details: Record<string, unknown> | null;
-  created_at: string;
+  regional_priority_method?: string | null;
+  regional_priority_summary?: {
+    assessment_count?: number;
+    average_region_priority_score?: number | null;
+    highest_region_priority_score?: number | null;
+    highest_priority_region?: {
+      name?: string | null;
+      code?: string | null;
+    } | null;
+    available?: boolean;
+    basis?: string | null;
+  } | null;  created_at: string;
 };
 
 type AuditResponse = {
@@ -26,9 +37,33 @@ type RecoveryReport = {
   report_id: string | null;
   failed_service: string | null;
   risk_score: number | null;
+  risk_level: string | null;
   recovery_steps: number | null;
+  service_risk_assessment_count: number | null;
+  highest_service_risk_score: number | null;
+  highest_service_risk_level: string | null;
+  highest_risk_service: string | null;
+  risk_method: string | null;
+  priority_method: string | null;
+  recovery_ordering_method: string | null;
+  recovery_ordering_status: string | null;
+  cycle_detected: boolean | null;
+  blocked_services: string[] | null;
+  plan_status: string | null;
+  execution_mode: string | null;
   format: string | null;
-  created_at: string;
+  regional_priority_method?: string | null;
+  regional_priority_summary?: {
+    assessment_count?: number;
+    average_region_priority_score?: number | null;
+    highest_region_priority_score?: number | null;
+    highest_priority_region?: {
+      name?: string | null;
+      code?: string | null;
+    } | null;
+    available?: boolean;
+    basis?: string | null;
+  } | null;  created_at: string;
 };
 
 type ReportHistoryResponse = {
@@ -130,6 +165,16 @@ function formatResourceType(value: string): string {
   return value.replaceAll("_", " ").replaceAll(".", " ");
 }
 
+function formatStatus(value: string | null | undefined): string {
+  if (!value) return "-";
+  return value.replaceAll("_", " ");
+}
+
+function formatRiskLevel(value: string | null | undefined): string {
+  if (!value) return "-";
+  return value.toUpperCase();
+}
+
 function downloadBlob(blob: Blob, filename: string): void {
   const objectUrl = window.URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -210,14 +255,14 @@ export default function AuditLogs() {
           `/audit/logs?${params.toString()}`
         ),
         apiRequest<ReportHistoryResponse>(
-          "/reports/recovery/history?limit=100&offset=0"
+          "/reports/recovery/history?limit=200&offset=0"
         ),
       ]);
 
-      setLogs(auditResponse.logs);
-      setAuditTotal(auditResponse.total);
-      setReports(reportResponse.reports);
-      setReportTotal(reportResponse.total);
+      setLogs(auditResponse.logs ?? []);
+      setAuditTotal(auditResponse.total ?? 0);
+      setReports(reportResponse.reports ?? []);
+      setReportTotal(reportResponse.total ?? 0);
     } catch (err) {
       setError(
         err instanceof Error
@@ -700,7 +745,7 @@ export default function AuditLogs() {
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
-                    minWidth: 950,
+                    minWidth: 1250,
                   }}
                 >
                   <thead>
@@ -708,11 +753,15 @@ export default function AuditLogs() {
                       {[
                         "GENERATED",
                         "REPORT ID",
-                        "INCIDENT ID",
                         "FAILED SERVICE",
-                        "RISK SCORE",
+                        "INCIDENT RISK",
+                        "HIGHEST SERVICE RISK",
+                        "SERVICES ASSESSED",
+                        "ORDER VALIDATION",
+                        "REGION ASSESSMENTS",
+                        "AVG REGION PRIORITY",
+                        "HIGHEST REGION PRIORITY",
                         "RECOVERY STEPS",
-                        "FORMAT",
                         "ACTION",
                       ].map((heading) => (
                         <th key={heading} style={headerCellStyle}>
@@ -731,10 +780,11 @@ export default function AuditLogs() {
 
                         <td style={cellStyle}>
                           <code>{report.report_id ?? "-"}</code>
-                        </td>
-
-                        <td style={cellStyle}>
-                          <code>{report.incident_id ?? "-"}</code>
+                          <div style={{ marginTop: 5, color: "#94a3b8" }}>
+                            {report.incident_id
+                              ? `${report.incident_id.slice(0, 8)}...`
+                              : "No incident ID"}
+                          </div>
                         </td>
 
                         <td style={cellStyle}>
@@ -742,15 +792,78 @@ export default function AuditLogs() {
                         </td>
 
                         <td style={cellStyle}>
-                          {report.risk_score ?? "-"}
+                          <strong>
+                            {report.risk_score ?? "-"}
+                          </strong>
+                          <div style={{ color: "#94a3b8", marginTop: 4 }}>
+                            {formatRiskLevel(report.risk_level)}
+                          </div>
+                        </td>
+
+                        <td style={cellStyle}>
+                          <strong>
+                            {report.highest_service_risk_score ?? "-"}
+                          </strong>
+                          <div style={{ marginTop: 4 }}>
+                            {report.highest_risk_service ?? "Not available"}
+                          </div>
+                          <div style={{ color: "#94a3b8", marginTop: 3 }}>
+                            {formatRiskLevel(
+                              report.highest_service_risk_level
+                            )}
+                          </div>
+                        </td>
+
+                        <td style={cellStyle}>
+                          {report.service_risk_assessment_count ?? "-"}
+                        </td>
+
+                        <td style={cellStyle}>
+                          {report.cycle_detected ? (
+                            <strong style={{ color: "#fca5a5" }}>
+                              Cycle detected
+                            </strong>
+                          ) : (
+                            <strong style={{ color: "#86efac" }}>
+                              {formatStatus(
+                                report.recovery_ordering_status
+                              )}
+                            </strong>
+                          )}
+
+                          {report.blocked_services &&
+                            report.blocked_services.length > 0 && (
+                              <div
+                                style={{
+                                  color: "#fca5a5",
+                                  marginTop: 5,
+                                  maxWidth: 190,
+                                  overflowWrap: "anywhere",
+                                }}
+                              >
+                                Blocked: {report.blocked_services.join(", ")}
+                              </div>
+                            )}
+                        </td>
+
+                        <td style={cellStyle}>
+                          {report.regional_priority_summary?.assessment_count ?? "-"}
+                        </td>
+
+                        <td style={cellStyle}>
+                          {report.regional_priority_summary?.average_region_priority_score != null
+                            ? report.regional_priority_summary.average_region_priority_score.toFixed(1)
+                            : "-"}
+                        </td>
+
+                        <td style={cellStyle}>
+                          {report.regional_priority_summary?.highest_region_priority_score != null
+                            ? report.regional_priority_summary.highest_region_priority_score.toFixed(1)
+                            : "-"}
                         </td>
 
                         <td style={cellStyle}>
                           {report.recovery_steps ?? "-"}
-                        </td>
-
-                        <td style={cellStyle}>
-                          {(report.format ?? "-").toUpperCase()}
                         </td>
 
                         <td style={cellStyle}>
@@ -778,6 +891,26 @@ export default function AuditLogs() {
                 </table>
               </div>
             )}
+
+            <div
+              style={{
+                marginTop: 14,
+                display: "grid",
+                gap: 6,
+                color: "#94a3b8",
+                fontSize: 11,
+              }}
+            >
+              <span>
+                Risk method: {reports.find((item) => item.risk_method)?.risk_method ?? "Not available"}
+              </span>
+              <span>
+                Priority method: {reports.find((item) => item.priority_method)?.priority_method ?? "Not available"}
+              </span>
+              <span>
+                Ordering method: {reports.find((item) => item.recovery_ordering_method)?.recovery_ordering_method ?? "Not available"}
+              </span>
+            </div>
           </div>
         </>
       )}
@@ -786,9 +919,10 @@ export default function AuditLogs() {
         <strong>Audit scope</strong>
         <p>
           This screen displays audit events and report history recorded
-          by RecoverAI for the authenticated tenant. It is not a
-          certification, independent security audit, or proof of
-          production infrastructure monitoring.
+          by RecoverAI for the authenticated tenant. Risk and priority
+          values are prototype assessments based on configured data and
+          heuristics. They are not measured failure probabilities or
+          proof of production infrastructure monitoring.
         </p>
       </div>
     </section>

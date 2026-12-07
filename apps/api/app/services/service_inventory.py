@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.domain.models import Service, ServiceDependency
+from app.services.dependency_lock import acquire_dependency_graph_lock
 
 
 def create_service(
@@ -164,6 +165,8 @@ def create_dependency(
 
     if existing_ids != service_ids:
         raise ValueError("Both services must exist in the current tenant.")
+
+    acquire_dependency_graph_lock(db, tenant_id, "service")
 
     if _would_create_cycle(
         db,

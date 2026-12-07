@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import App from "./App";
@@ -64,7 +64,7 @@ export default function AuthGate() {
 
     const handleUnauthorized = () => {
       setUser(null);
-      setError("Oturum süreniz sona erdi. Lütfen tekrar giriş yapın.");
+      setError("Your session has expired. Please sign in again.");
     };
 
     window.addEventListener(
@@ -100,7 +100,7 @@ export default function AuthGate() {
           }),
         });
 
-        setMessage("Hesap oluşturuldu. Şimdi giriş yapabilirsiniz.");
+        setMessage("Account created. You can now sign in.");
         setMode("login");
         setPassword("");
         setRegistrationKey("");
@@ -125,7 +125,7 @@ export default function AuthGate() {
       setError(
         err instanceof Error
           ? err.message
-          : "Kimlik doğrulama sırasında bir hata oluştu.",
+          : "An error occurred during authentication.",
       );
     } finally {
       setSubmitting(false);
@@ -145,7 +145,7 @@ export default function AuthGate() {
       <div style={screenStyle}>
         <div style={cardStyle}>
           <h2 style={{ color: "#edf1fa" }}>RecoverAI</h2>
-          <p style={{ color: "#aab7cb" }}>Oturum kontrol ediliyor...</p>
+          <p style={{ color: "#aab7cb" }}>Checking session...</p>
         </div>
       </div>
     );

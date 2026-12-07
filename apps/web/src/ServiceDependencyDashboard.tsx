@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { apiRequest } from "./api";
@@ -9,10 +9,20 @@ type Service = {
   name: string;
   description: string | null;
   environment: string;
+  region_id?: string | null;
+  region?: Region | null;
   status: string;
   criticality_score: number;
   rto_minutes: number;
   rpo_minutes: number;
+};
+
+type Region = {
+  id: string;
+  name: string;
+  code: string;
+  status: string;
+  recovery_mode: string;
 };
 
 type Dependency = {
@@ -47,6 +57,8 @@ type ServiceForm = {
   name: string;
   description: string;
   environment: string;
+  region_id?: string | null;
+  region?: Region | null;
   status: string;
   criticality_score: number;
   rto_minutes: number;
@@ -108,6 +120,9 @@ const labelStyle = {
 
 function ServiceDependencyDashboard() {
   const [services, setServices] = useState<Service[]>([]);
+  const [regions, setRegions] = useState<Region[]>([]);
+  const [assignmentServiceId, setAssignmentServiceId] = useState("");
+  const [assignmentRegionId, setAssignmentRegionId] = useState("");
   const [dependencies, setDependencies] = useState<Dependency[]>([]);
   const [dependencyMap, setDependencyMap] = useState<DependencyMap | null>(
     null
@@ -155,15 +170,17 @@ function ServiceDependencyDashboard() {
       setMessage("");
       setImpact(null);
 
-      const [serviceData, dependencyData, mapData] = await Promise.all([
+      const [serviceData, dependencyData, mapData, regionData] = await Promise.all([
         apiRequest<Service[]>("/inventory/services"),
         apiRequest<Dependency[]>("/inventory/dependencies"),
         apiRequest<DependencyMap>("/services/dependencies"),
+        apiRequest<Region[]>("/regions"),
       ]);
 
       setServices(serviceData);
       setDependencies(dependencyData);
       setDependencyMap(mapData);
+      setRegions(regionData);
 
       setDependencyForm((previous) => ({
         ...previous,
@@ -459,6 +476,34 @@ function ServiceDependencyDashboard() {
     (service) => service.criticality_score >= 80
   ).length;
 
+  async function assignServiceToRegion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!assignmentServiceId || !assignmentRegionId) {
+      setError("Select both a service and a region.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setError("");
+      setMessage("");
+
+      await apiRequest<Service>(
+        `/regions/${assignmentRegionId}/services/${assignmentServiceId}`,
+        { method: "POST" }
+      );
+
+      setMessage("Service assigned to the selected region.");
+      await loadInventory(true);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to assign service to region."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
   if (loading) {
     return (
       <div className="empty-state" aria-live="polite">
@@ -487,6 +532,84 @@ function ServiceDependencyDashboard() {
 
   return (
     <div aria-busy={refreshing || saving || analyzing || Boolean(deletingId)}>
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Regional Service Assignment</h2>
+            <p>Assign registered services to configured recovery regions.</p>
+          </div>
+          <span className="count-badge">{regions.length} REGIONS</span>
+        </div>
+
+        <form onSubmit={assignServiceToRegion}>
+          <div className="form-grid">
+            <label>
+              Service
+              <select
+                value={assignmentServiceId}
+                onChange={(event) => setAssignmentServiceId(event.target.value)}
+                required
+              >
+                <option value="">Select a service</option>
+                {services.map((service) => (
+                  <option key={service.id} value={service.id}>
+                    {service.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              Recovery region
+              <select
+                value={assignmentRegionId}
+                onChange={(event) => setAssignmentRegionId(event.target.value)}
+                required
+              >
+                <option value="">Select a region</option>
+                {regions.map((region) => (
+                  <option key={region.id} value={region.id}>
+                    {region.name} ({region.code})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <button type="submit" disabled={saving || regions.length === 0 || services.length === 0}>
+            {saving ? "Assigning..." : "Assign service to region"}
+          </button>
+        </form>
+
+        <div className="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>SERVICE</th>
+                <th>REGION</th>
+                <th>REGION STATUS</th>
+                <th>RECOVERY MODE</th>
+              </tr>
+            </thead>
+            <tbody>
+              {services.map((service) => {
+                const region = regions.find(
+                  (item) => item.id === service.region_id
+                );
+
+                return (
+                  <tr key={service.id}>
+                    <td>{service.name}</td>
+                    <td>{region?.name ?? "Unassigned"}</td>
+                    <td>{region?.status ?? "—"}</td>
+                    <td>{region?.recovery_mode ?? "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
       <div className="metric-grid">
         <div className="metric-card">
           <span className="metric-label">REGISTERED SERVICES</span>
@@ -777,7 +900,7 @@ function ServiceDependencyDashboard() {
             </label>
 
             <label style={labelStyle}>
-              Criticality score (0–100)
+              Criticality score (0â€“100)
               <input
                 style={inputStyle}
                 type="number"
@@ -847,7 +970,7 @@ function ServiceDependencyDashboard() {
           <div>
             <h2>Service Dependency Graph</h2>
             <p>
-              Direction: required service → dependent service. Relationships
+              Direction: required service â†’ dependent service. Relationships
               are based on the tenant's registered dependency records.
             </p>
           </div>
@@ -898,7 +1021,7 @@ function ServiceDependencyDashboard() {
                     fontSize: "24px",
                   }}
                 >
-                  →
+                  â†’
                 </span>
 
                 <div
@@ -993,7 +1116,7 @@ function ServiceDependencyDashboard() {
             </label>
 
             <label style={labelStyle}>
-              Criticality score (0–100)
+              Criticality score (0â€“100)
               <input
                 style={inputStyle}
                 type="number"
@@ -1162,7 +1285,7 @@ function ServiceDependencyDashboard() {
                   <strong>
                     {serviceName(dependency.dependency_service_id)}
                   </strong>
-                  {" → "}
+                  {" â†’ "}
                   <strong>
                     {serviceName(dependency.dependent_service_id)}
                   </strong>
@@ -1227,7 +1350,7 @@ function ServiceDependencyDashboard() {
                 <div>
                   <strong>{item.service}</strong>
                   <p>
-                    {item.impact_level.toUpperCase()} IMPACT · Dependency depth{" "}
+                    {item.impact_level.toUpperCase()} IMPACT Â· Dependency depth{" "}
                     {item.dependency_depth}
                   </p>
                 </div>

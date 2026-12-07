@@ -3,22 +3,65 @@ import { useCallback, useEffect, useState } from "react";
 import { apiRequest, downloadProtectedFile } from "./api";
 import "./ResilienceReport.css";
 
+type RegionRisk = {
+  id: string;
+  name: string;
+  code: string;
+  cloud_provider?: string | null;
+  location?: string | null;
+  status: string;
+  recovery_mode: string;
+  assigned_service_count: number;
+  critical_exposure_service_count: number;
+  high_exposure_service_count: number;
+  moderate_exposure_service_count: number;
+  average_exposure_score: number;
+  highest_exposure_score: number;
+  risk_density_score: number;
+  risk_level: string;
+  services?: {
+    service: string;
+    resilience_exposure_score: number;
+    exposure_level: string;
+  }[];
+};
+
 type Finding = {
   type: string;
   severity: string;
-  service: string;
+  service?: string;
+  region?: {
+    id?: string;
+    name?: string;
+    code?: string;
+    status?: string;
+    recovery_mode?: string;
+  } | null;
   exposure_score: number;
+  risk_density_score?: number;
   description: string;
 };
 
 type Recommendation = {
   service: string;
+  region?: {
+    id?: string;
+    name?: string;
+    code?: string;
+  } | null;
   priority: string;
   recommendation: string;
 };
 
 type ServiceAssessment = {
   service: string;
+  region?: {
+    id: string;
+    name: string;
+    code: string;
+    status: string;
+    recovery_mode: string;
+  } | null;
   criticality_score: number;
   direct_dependents: number;
   downstream_impact_count: number;
@@ -35,11 +78,44 @@ type ResilienceReportData = {
   executive_summary?: {
     service_count: number;
     dependency_count: number;
+    region_count?: number;
+    assigned_service_count?: number;
+    unassigned_service_count?: number;
     potential_single_points_of_failure: number;
     critical_exposure_services: number;
     high_exposure_services: number;
     highest_exposure_score: number;
+    critical_regional_service_count?: number;
+    high_regional_service_count?: number;
+    highest_regional_risk_density?: number;
+    highest_risk_region?: {
+      id: string;
+      name: string;
+      code: string;
+      risk_density_score: number;
+      average_exposure_score: number;
+      highest_exposure_score: number;
+      risk_level: string;
+    } | null;
     summary: string;
+  };
+  regions?: RegionRisk[];
+  region_risk_summary?: {
+    region_count: number;
+    assigned_service_count: number;
+    unassigned_service_count: number;
+    critical_exposure_service_count: number;
+    high_exposure_service_count: number;
+    moderate_exposure_service_count: number;
+    highest_risk_region: RegionRisk | null;
+    regions: RegionRisk[];
+    unassigned_services: {
+      service: string;
+      resilience_exposure_score: number;
+      exposure_level: string;
+    }[];
+    method: string;
+    limitations: string[];
   };
   summary?: string;
   findings?: Finding[];
@@ -162,6 +238,16 @@ export default function ResilienceReport() {
   const services = report?.service_assessments ?? [];
   const recommendations = report?.recommendations ?? [];
   const limitations = report?.scope_and_limitations ?? [];
+  const regions =
+    report?.region_risk_summary?.regions ??
+    report?.regions ??
+    [];
+  const unassignedServices =
+    report?.region_risk_summary?.unassigned_services ?? [];
+  const highestRiskRegion =
+    report?.region_risk_summary?.highest_risk_region ??
+    summary?.highest_risk_region ??
+    null;
 
   return (
     <section className="report-panel">
@@ -175,7 +261,8 @@ export default function ResilienceReport() {
 
           <p>
             A sample engineering assessment based on registered service
-            inventory, configured dependencies, and declared criticality.
+            inventory, configured dependencies, declared criticality,
+            and manually maintained region assignments.
           </p>
         </div>
 
@@ -326,8 +413,132 @@ export default function ResilienceReport() {
                 <span>High Exposure Services</span>
                 <strong>{summary.high_exposure_services}</strong>
               </div>
+
+              <div>
+                <span>Configured Regions</span>
+                <strong>{summary.region_count ?? regions.length}</strong>
+              </div>
+
+              <div>
+                <span>Unassigned Services</span>
+                <strong>{summary.unassigned_service_count ?? 0}</strong>
+              </div>
             </div>
           )}
+
+          <div className="report-section">
+            <h3>Regional Risk Concentration</h3>
+
+            <p className="report-muted">
+              Risk density is the percentage of assigned services in a
+              region with an exposure score of 60 or higher. It is a
+              configuration-based concentration indicator, not a
+              regional failure probability.
+            </p>
+
+            {highestRiskRegion && (
+              <article className="report-finding">
+                <div className="report-finding-top">
+                  <strong>
+                    Highest density: {highestRiskRegion.name} (
+                    {highestRiskRegion.code})
+                  </strong>
+
+                  <span
+                    className={`report-priority priority-${priorityClass(
+                      highestRiskRegion.risk_level
+                    )}`}
+                  >
+                    {highestRiskRegion.risk_density_score}%
+                  </span>
+                </div>
+
+                <p>
+                  Average exposure: {highestRiskRegion.average_exposure_score}/100
+                  {" · "}
+                  Maximum exposure: {highestRiskRegion.highest_exposure_score}/100
+                  {" · "}
+                  {highestRiskRegion.risk_level} risk level
+                </p>
+              </article>
+            )}
+
+            {regions.length > 0 ? (
+              <div className="report-table-wrap">
+                <table className="report-table">
+                  <thead>
+                    <tr>
+                      <th>Region</th>
+                      <th>Status</th>
+                      <th>Services</th>
+                      <th>Critical</th>
+                      <th>High</th>
+                      <th>Average</th>
+                      <th>Maximum</th>
+                      <th>Risk Density</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {regions.map((region) => (
+                      <tr key={region.id}>
+                        <td>
+                          <strong>{region.name}</strong>
+                          <br />
+                          <small>{region.code}</small>
+                        </td>
+                        <td>{formatLabel(region.status)}</td>
+                        <td>{region.assigned_service_count}</td>
+                        <td>{region.critical_exposure_service_count}</td>
+                        <td>{region.high_exposure_service_count}</td>
+                        <td>{region.average_exposure_score}/100</td>
+                        <td>{region.highest_exposure_score}/100</td>
+                        <td>
+                          <strong>{region.risk_density_score}%</strong>
+                          <br />
+                          <small>{formatLabel(region.risk_level)}</small>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="report-muted">
+                No configured regions are available for regional analysis.
+              </p>
+            )}
+
+            {unassignedServices.length > 0 && (
+              <>
+                <h4>Services Without Region Assignment</h4>
+
+                <div className="report-table-wrap">
+                  <table className="report-table">
+                    <thead>
+                      <tr>
+                        <th>Service</th>
+                        <th>Exposure</th>
+                        <th>Level</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {unassignedServices.map((item) => (
+                        <tr key={item.service}>
+                          <td>{item.service}</td>
+                          <td>
+                            {item.resilience_exposure_score}/100
+                          </td>
+                          <td>{formatLabel(item.exposure_level)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
 
           <div className="report-section">
             <h3>Key Findings</h3>
@@ -337,10 +548,15 @@ export default function ResilienceReport() {
                 {findings.map((finding, index) => (
                   <article
                     className="report-finding"
-                    key={`${finding.service}-${finding.type}-${index}`}
+                    key={`${finding.service ?? finding.region?.id ?? finding.type}-${finding.type}-${index}`}
                   >
                     <div className="report-finding-top">
-                      <strong>{finding.service}</strong>
+                      <strong>
+                        {finding.service ??
+                          (finding.region
+                            ? `Region: ${finding.region.name ?? finding.region.code ?? "Regional finding"}`
+                            : formatLabel(finding.type))}
+                      </strong>
 
                       <span
                         className={`report-priority priority-${priorityClass(
@@ -357,6 +573,9 @@ export default function ResilienceReport() {
                       Finding type: {formatLabel(finding.type)}
                       {" · "}
                       Exposure score: {finding.exposure_score}/100
+                      {finding.risk_density_score != null
+                        ? ` · Risk density: ${finding.risk_density_score}%`
+                        : ""}
                     </small>
                   </article>
                 ))}
@@ -376,6 +595,7 @@ export default function ResilienceReport() {
                 <thead>
                   <tr>
                     <th>Service</th>
+                    <th>Region</th>
                     <th>Criticality</th>
                     <th>Exposure</th>
                     <th>Dependents</th>
@@ -388,6 +608,11 @@ export default function ResilienceReport() {
                   {services.map((service) => (
                     <tr key={service.service}>
                       <td>{service.service}</td>
+                      <td>
+                        {service.region?.name
+                          ? `${service.region.name} (${service.region.code})`
+                          : "Unassigned"}
+                      </td>
                       <td>{service.criticality_score}/100</td>
                       <td>
                         {service.resilience_exposure_score}/100

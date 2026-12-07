@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.api.auth import get_current_user
-from app.domain.models import User
+from app.domain.models import Region, Service, User
 from app.services.incident_service import get_incident
 from app.services.risk_engine import assess_risk
 
@@ -35,4 +35,20 @@ def get_incident_risk(
             detail="Incident not found",
         )
 
-    return assess_risk(incident)
+    tenant_services = (
+        db.query(Service)
+        .filter(Service.tenant_id == current_user.tenant_id)
+        .all()
+    )
+
+    tenant_regions = (
+        db.query(Region)
+        .filter(Region.tenant_id == current_user.tenant_id)
+        .all()
+    )
+
+    return assess_risk(
+        incident=incident,
+        services=tenant_services,
+        regions=tenant_regions,
+    )

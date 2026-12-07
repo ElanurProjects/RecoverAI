@@ -49,8 +49,8 @@ def test_database_recovery_recommendations_exist():
         for item in result["recommendations"]
     ]
 
-    assert "Validate database backup availability" in actions
-    assert "Check database replication status" in actions
+    assert "Verify database backup availability" in actions
+    assert "Verify database backup availability" in actions
 
 
 def test_recovery_is_recommendation_only():

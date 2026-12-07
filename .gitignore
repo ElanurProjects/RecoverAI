@@ -3,3 +3,15 @@ __pycache__/
 *.py[cod]
 .env
 .pytest_cache/
+*.backup*
+App_tsx_kurtarma_kopyasi.txt
+
+# Deployment exclusions
+.env.*
+!.env.example
+node_modules/
+dist/
+*.bak
+*.backup*
+apps/web/scan.txt
+apps/web/RecoverAI-translation-scan.txt

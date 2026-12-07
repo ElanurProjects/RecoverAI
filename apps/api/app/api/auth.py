@@ -3,12 +3,24 @@ import hmac
 import os
 from uuid import UUID
 
-from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Request,
+    status,
+)
+from fastapi.security import (
+    HTTPAuthorizationCredentials,
+    HTTPBearer,
+)
 from jwt import InvalidTokenError
 from sqlalchemy.orm import Session
 
+from app.core.auth_protection import (
+    auth_rate_limiter,
+    get_client_identifier,
+)
 from app.core.database import get_db
 from app.core.security import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -27,7 +39,6 @@ from app.services.auth_service import (
     register_user,
 )
 
-load_dotenv()
 
 router = APIRouter(
     prefix="/auth",
@@ -37,25 +48,62 @@ router = APIRouter(
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
-):
-    unauthorized = HTTPException(
+def _unauthorized_exception():
+    return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid or expired authentication token.",
         headers={"WWW-Authenticate": "Bearer"},
     )
 
+
+def _get_allowed_tenant_ids() -> set[str]:
+    configured_ids = os.getenv(
+        "RECOVERAI_ALLOWED_TENANT_IDS",
+        "",
+    )
+
+    return {
+        tenant_id.strip()
+        for tenant_id in configured_ids.split(",")
+        if tenant_id.strip()
+    }
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(
+        bearer_scheme
+    ),
+    db: Session = Depends(get_db),
+) -> User:
     if credentials is None:
-        raise unauthorized
+        raise _unauthorized_exception()
 
     try:
-        payload = decode_access_token(credentials.credentials)
-        user_id = UUID(payload["sub"])
-        token_tenant_id = payload["tenant_id"]
-    except (InvalidTokenError, ValueError, KeyError, TypeError):
-        raise unauthorized
+        payload = decode_access_token(
+            credentials.credentials
+        )
+
+        subject = payload.get("sub")
+        token_tenant_id = payload.get("tenant_id")
+
+        if not isinstance(subject, str):
+            raise ValueError("Invalid token subject.")
+
+        if not isinstance(token_tenant_id, str):
+            raise ValueError("Invalid tenant claim.")
+
+        if not token_tenant_id.strip():
+            raise ValueError("Empty tenant claim.")
+
+        user_id = UUID(subject)
+
+    except (
+        InvalidTokenError,
+        ValueError,
+        KeyError,
+        TypeError,
+    ):
+        raise _unauthorized_exception()
 
     user = db.get(User, user_id)
 
@@ -64,7 +112,7 @@ def get_current_user(
         or not user.is_active
         or user.tenant_id != token_tenant_id
     ):
-        raise unauthorized
+        raise _unauthorized_exception()
 
     return user
 
@@ -75,32 +123,65 @@ def get_current_user(
     status_code=status.HTTP_201_CREATED,
 )
 def register(
-    request: RegisterRequest,
+    request: Request,
+    registration: RegisterRequest,
     db: Session = Depends(get_db),
 ):
-    expected_key = os.getenv("RECOVERAI_REGISTRATION_KEY")
+    client_ip = get_client_identifier(
+        request.client.host if request.client else None
+    )
 
-    if not expected_key or not hmac.compare_digest(
-        request.registration_key,
-        expected_key,
+    auth_rate_limiter.enforce(
+        key=f"register:{client_ip}",
+        limit=5,
+        window_seconds=3600,
+    )
+
+    expected_key = os.getenv(
+        "RECOVERAI_REGISTRATION_KEY"
+    )
+
+    supplied_key = registration.registration_key
+
+    if (
+        not expected_key
+        or not hmac.compare_digest(
+            supplied_key,
+            expected_key,
+        )
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Registration is not authorized.",
         )
 
+    allowed_tenant_ids = _get_allowed_tenant_ids()
+
+    if not allowed_tenant_ids:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Registration is not configured.",
+        )
+
+    if registration.tenant_id not in allowed_tenant_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Registration is not authorized for this tenant.",
+        )
+
     try:
         user = register_user(
             db=db,
-            email=request.email,
-            password=request.password,
-            tenant_id=request.tenant_id,
+            email=registration.email,
+            password=registration.password,
+            tenant_id=registration.tenant_id,
         )
+
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
-        )
+        ) from exc
 
     return UserResponse(
         id=str(user.id),
@@ -110,15 +191,32 @@ def register(
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+)
 def login(
-    request: LoginRequest,
+    request: Request,
+    credentials: LoginRequest,
     db: Session = Depends(get_db),
 ):
+    client_ip = get_client_identifier(
+        request.client.host if request.client else None
+    )
+
+    auth_rate_limiter.enforce(
+        key=(
+            f"login:{client_ip}:"
+            f"{credentials.email.lower()}"
+        ),
+        limit=10,
+        window_seconds=900,
+    )
+
     user = authenticate_user(
         db=db,
-        email=request.email,
-        password=request.password,
+        email=credentials.email,
+        password=credentials.password,
     )
 
     if user is None:
@@ -139,7 +237,10 @@ def login(
     )
 
 
-@router.get("/me", response_model=UserResponse)
+@router.get(
+    "/me",
+    response_model=UserResponse,
+)
 def get_my_profile(
     current_user: User = Depends(get_current_user),
 ):
