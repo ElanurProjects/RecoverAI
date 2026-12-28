@@ -1,4 +1,4 @@
-
+﻿
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "./api";
 
@@ -55,14 +55,14 @@ type RegionalArchitecture = {
 };
 
 const panelStyle: React.CSSProperties = {
-  background: "#ffffff",
-  border: "1px solid #e2e8f0",
+  background: "#17243b",
+  border: "1px solid #344765",
   borderRadius: 12,
   padding: 18,
 };
 
 const mutedStyle: React.CSSProperties = {
-  color: "#64748b",
+  color: "#a8b6cc",
   fontSize: 13,
 };
 
@@ -222,7 +222,7 @@ export default function RegionalArchitectureDashboard() {
               <div
                 key={region.region_id}
                 style={{
-                  border: "1px solid #e2e8f0",
+                  border: "1px solid #344765",
                   borderRadius: 8,
                   padding: 14,
                 }}
@@ -321,7 +321,7 @@ export default function RegionalArchitectureDashboard() {
                 <strong>
                   {readable(hub.service_name ?? hub.name ?? hub.service_id)}
                 </strong>
-                {" — "}
+                {" â€” "}
                 Dependent services:{" "}
                 {readable(
                   hub.dependent_service_count ??
@@ -397,11 +397,11 @@ export default function RegionalArchitectureDashboard() {
             {crossRegion.map((edge, index) => (
               <li key={index} style={{ marginBottom: 8 }}>
                 {readable(edge.dependency_service_name ?? edge.dependency_service_id)}
-                {" → "}
+                {" â†’ "}
                 {readable(edge.dependent_service_name ?? edge.dependent_service_id)}
                 <span style={mutedStyle}>
                   {" "}
-                  ({readable(edge.dependency_region_name)} →{" "}
+                  ({readable(edge.dependency_region_name)} â†’{" "}
                   {readable(edge.dependent_region_name)})
                 </span>
               </li>
@@ -428,3 +428,4 @@ export default function RegionalArchitectureDashboard() {
     </div>
   );
 }
+
