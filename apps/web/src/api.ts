@@ -1,7 +1,5 @@
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || "https://recoverai-api-sh9e.onrender.com"
-).replace(/\/+$/, "");
+﻿
+const API_BASE_URL = "https://recoverai-api-sh9e.onrender.com";
 
 const TOKEN_KEY = "recoverai_access_token";
 
@@ -151,5 +149,6 @@ export async function downloadProtectedFile(
 
   return blob;
 }
+
 
 
