@@ -123,6 +123,14 @@ function ServiceDependencyDashboard() {
   const [regions, setRegions] = useState<Region[]>([]);
   const [assignmentServiceId, setAssignmentServiceId] = useState("");
   const [assignmentRegionId, setAssignmentRegionId] = useState("");
+  const [regionForm, setRegionForm] = useState({
+    name: "",
+    code: "",
+    cloud_provider: "",
+    location: "",
+    status: "active",
+    recovery_mode: "active-passive",
+  });
   const [dependencies, setDependencies] = useState<Dependency[]>([]);
   const [dependencyMap, setDependencyMap] = useState<DependencyMap | null>(
     null
@@ -476,6 +484,55 @@ function ServiceDependencyDashboard() {
     (service) => service.criticality_score >= 80
   ).length;
 
+  async function createRegion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || deletingId) return;
+
+    const name = regionForm.name.trim();
+    const code = regionForm.code.trim().toUpperCase();
+
+    if (name.length < 2 || code.length < 2) {
+      setError("Region name and code must contain at least 2 characters.");
+      setMessage("");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setError("");
+      setMessage("");
+
+      await apiRequest<Region>("/regions", {
+        method: "POST",
+        body: JSON.stringify({
+          ...regionForm,
+          name,
+          code,
+          cloud_provider: regionForm.cloud_provider.trim() || null,
+          location: regionForm.location.trim() || null,
+        }),
+      });
+
+      setRegionForm({
+        name: "",
+        code: "",
+        cloud_provider: "",
+        location: "",
+        status: "active",
+        recovery_mode: "active-passive",
+      });
+
+      setMessage("Recovery region successfully created.");
+      await loadInventory(true);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Recovery region creation failed."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function assignServiceToRegion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -540,6 +597,73 @@ function ServiceDependencyDashboard() {
           </div>
           <span className="count-badge">{regions.length} REGIONS</span>
         </div>
+
+        <form onSubmit={createRegion} style={{ marginBottom: "20px" }}>
+          <h3 style={{ marginTop: 0 }}>Create Recovery Region</h3>
+          <p style={{ color: "#aab7cb", fontSize: "12px" }}>
+            Configure a recovery location before assigning services.
+          </p>
+
+          <div className="form-grid">
+            <label>
+              Region name
+              <input required minLength={2} maxLength={150}
+                value={regionForm.name}
+                onChange={(e) => setRegionForm({ ...regionForm, name: e.target.value })}
+                placeholder="e.g. Primary Region" />
+            </label>
+
+            <label>
+              Region code
+              <input required minLength={2} maxLength={50}
+                value={regionForm.code}
+                onChange={(e) => setRegionForm({ ...regionForm, code: e.target.value.toUpperCase() })}
+                placeholder="e.g. EU-WEST" />
+            </label>
+
+            <label>
+              Cloud provider (optional)
+              <input maxLength={50}
+                value={regionForm.cloud_provider}
+                onChange={(e) => setRegionForm({ ...regionForm, cloud_provider: e.target.value })}
+                placeholder="e.g. AWS" />
+            </label>
+
+            <label>
+              Location (optional)
+              <input maxLength={150}
+                value={regionForm.location}
+                onChange={(e) => setRegionForm({ ...regionForm, location: e.target.value })}
+                placeholder="e.g. Frankfurt" />
+            </label>
+
+            <label>
+              Region status
+              <select value={regionForm.status}
+                onChange={(e) => setRegionForm({ ...regionForm, status: e.target.value })}>
+                <option value="active">Active</option>
+                <option value="degraded">Degraded</option>
+                <option value="unavailable">Unavailable</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </label>
+
+            <label>
+              Recovery mode
+              <select value={regionForm.recovery_mode}
+                onChange={(e) => setRegionForm({ ...regionForm, recovery_mode: e.target.value })}>
+                <option value="active-passive">Active-passive</option>
+                <option value="active-active">Active-active</option>
+                <option value="pilot-light">Pilot light</option>
+                <option value="backup-restore">Backup-restore</option>
+              </select>
+            </label>
+          </div>
+
+          <button type="submit" disabled={saving}>
+            {saving ? "Creating..." : "Create recovery region"}
+          </button>
+        </form>
 
         <form onSubmit={assignServiceToRegion}>
           <div className="form-grid">
