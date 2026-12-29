@@ -73,7 +73,7 @@ class DisasterSimulationResponse(DisasterSchema):
     affected_count: int = 0
 
     impact_details: list[dict[str, Any]] = Field(default_factory=list)
-    aggregated_impact: dict[str, Any] = Field(default_factory=dict)
+    aggregated_impact: list[dict[str, Any]] = Field(default_factory=list)
     affected_service_details: list[dict[str, Any]] = Field(
         default_factory=list
     )
