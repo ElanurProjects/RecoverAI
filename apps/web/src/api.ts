@@ -1,6 +1,6 @@
 
 const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8002"
+  import.meta.env.VITE_API_BASE_URL || "https://aegis-ai-u0xl.onrender.com"
 ).replace(/\/+$/, "");
 
 const TOKEN_KEY = "recoverai_access_token";
@@ -151,3 +151,4 @@ export async function downloadProtectedFile(
 
   return blob;
 }
+
